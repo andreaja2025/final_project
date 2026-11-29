@@ -20,6 +20,9 @@ public:
     void iniciar();
     void actualizar(double dt);
     void manejarEntrada(int tecla);
+    void manejarMovimiento(int dx, int dy);   // nivel 2: dirección presionada (-1, 0, 1)
+    void iniciarNivel2();                     // para pasar del nivel 1 al 2
+    void reiniciarNivelActual();              // vuelve a cargar el nivel en el que se está
     Nivel& getNivel();
     const Nivel& getNivel() const;
     bool estaIniciado() const;

@@ -1,7 +1,6 @@
 #ifndef EVENTOJUEGO_H
 #define EVENTOJUEGO_H
 
-// Cosas que pasan en el nivel y que la capa de presentación puede querer mostrar
 // (actualmente: sonido). Es solo un tipo de dato: no tiene lógica ni depende de Qt.
 enum EventoJuego {
     EVENTO_NIVEL_INICIADO,       // el nivel se cargó (también al reiniciar)
@@ -16,7 +15,14 @@ enum EventoJuego {
     EVENTO_RAPIDIN_FIN,
     EVENTO_CHOQUE_FATAL,         // choque con un obstáculo fijo
     EVENTO_NIVEL_COMPLETADO,
-    EVENTO_NIVEL_PERDIDO
+    EVENTO_NIVEL_PERDIDO,
+
+    // nivel 2
+    EVENTO_DISPARO,              // dispara la pistola (aquí va el "hasta la vista baby")
+    EVENTO_RECOGER_OBJETO,       // recoge la pistola, el código o una hoja
+    EVENTO_ALARMA,               // una cámara lo vio
+    EVENTO_GOLPE_JUGADOR,        // un guardia o una cuchilla le quitan una vida
+    EVENTO_GUARDIA_ELIMINADO
 };
 
 #endif // EVENTOJUEGO_H

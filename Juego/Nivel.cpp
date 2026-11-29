@@ -152,6 +152,7 @@ void Nivel::cargarNivel2()
     armas[2].crearCamara(7 * T + T / 2.0, 7 * T + T / 2.0, 150.0);
     armas[3].crearCamara(18 * T + T / 2.0, 3 * T + T / 2.0, 150.0);
 
+    reiniciarEstadoNivel2();
     registrarEvento(EVENTO_NIVEL_INICIADO);
 }
 
@@ -219,7 +220,10 @@ void Nivel::procesarActualizacion(double dt)
         return;
     }
 
-    actualizarNivel1(dt);
+    if (numeroNivel == 2)
+        actualizarNivel2(dt);
+    else
+        actualizarNivel1(dt);
 }
 
 void Nivel::actualizarNivel1(double dt)
@@ -311,6 +315,12 @@ void Nivel::entradas(int tecla)
 {
     if (estado != PREPARACION && estado != JUGANDO)
         return;
+
+    if (numeroNivel == 2) {
+        if (tecla == ' ')
+            disparar();
+        return;
+    }
 
     const int carrilAntes = jugador.getCarril();
 
@@ -551,3 +561,323 @@ int Nivel::getCeldaMapa(int fila, int columna) const
 }
 const Guardia &Nivel::getGuardia(int indice) const { return guardias[indice]; }
 const ObjetosEstaticos &Nivel::getArtefacto(int indice) const { return artefactos[indice]; }
+
+
+// ---------------------- Nivel 2 ----------------------
+
+void Nivel::reiniciarEstadoNivel2()
+{
+    direccionEntradaX = direccionEntradaY = 0;
+    direccionDisparoX = 1;
+    direccionDisparoY = 0;
+    entradaAnteriorX = entradaAnteriorY = 0;
+    invulnerabilidad = 0.0;
+    tiempoAlarmaVillano = 0.0;
+    tiempoAturdimientoVillano = 0.0;
+    enfriamientoAlarma = 0.0;
+}
+
+// mira si la caja de la entidad toca alguna celda que sea pared
+bool Nivel::hayPared(const Entidades *e) const
+{
+    const double T = TAMANO_CELDA;
+    const int c0 = int(std::floor(e->getX() / T));
+    const int c1 = int(std::floor((e->getX() + e->getAncho() - 1e-6) / T));
+    const int f0 = int(std::floor(e->getY() / T));
+    const int f1 = int(std::floor((e->getY() + e->getAlto() - 1e-6) / T));
+
+    for (int f = f0; f <= f1; ++f)
+        for (int c = c0; c <= c1; ++c)
+            if (getCeldaMapa(f, c) != 0)
+                return true;
+    return false;
+}
+
+void Nivel::moverJugador(int dx, int dy)
+{
+    if (numeroNivel != 2)
+        return;
+
+    int nuevoX = (dx > 0) - (dx < 0);
+    int nuevoY = (dy > 0) - (dy < 0);
+
+    // Solo se mueve en una dirección a la vez. Si llegan las dos teclas gana la que se
+    // presionó de última, y si ya estaban las dos se sigue en la dirección que llevaba.
+    if (nuevoX != 0 && nuevoY != 0) {
+        const bool xEsNueva = entradaAnteriorX == 0;
+        const bool yEsNueva = entradaAnteriorY == 0;
+        if (yEsNueva && !xEsNueva)
+            nuevoX = 0;
+        else if (xEsNueva && !yEsNueva)
+            nuevoY = 0;
+        else if (direccionEntradaX != 0)
+            nuevoY = 0;
+        else
+            nuevoX = 0;
+    }
+    entradaAnteriorX = (dx > 0) - (dx < 0);
+    entradaAnteriorY = (dy > 0) - (dy < 0);
+
+    direccionEntradaX = nuevoX;
+    direccionEntradaY = nuevoY;
+
+    // la pistola dispara hacia donde se movió por última vez
+    if (direccionEntradaX != 0 || direccionEntradaY != 0) {
+        direccionDisparoX = direccionEntradaX;
+        direccionDisparoY = direccionEntradaY;
+    }
+}
+
+void Nivel::disparar()
+{
+    if (numeroNivel != 2 || estado != JUGANDO || !jugador.estaActiva())
+        return;
+
+    ObjetosArmas *casilla = buscarLibre(armas, MAX_ARMAS);
+    if (!casilla || !jugador.gastarMunicion())
+        return;
+
+    const double norma = std::sqrt(double(direccionDisparoX * direccionDisparoX
+                                          + direccionDisparoY * direccionDisparoY));
+    const double velX = direccionDisparoX / norma * VELOCIDAD_BALA;
+    const double velY = direccionDisparoY / norma * VELOCIDAD_BALA;
+
+    casilla->crearBala(jugador.getCentroX() - TAMANO_BALA / 2.0,
+                       jugador.getCentroY() - TAMANO_BALA / 2.0,
+                       TAMANO_BALA, TAMANO_BALA, velX, velY);
+    registrarEvento(EVENTO_DISPARO);
+}
+
+// el dt se parte en pasos chicos para que nada atraviese una pared si un frame se demora
+void Nivel::actualizarNivel2(double dt)
+{
+    dt = std::min(dt, 0.1);
+    const int pasos = std::max(1, int(std::ceil(dt / 0.02)));
+    const double h = dt / pasos;
+
+    for (int i = 0; i < pasos && estado == JUGANDO; ++i)
+        pasoNivel2(h);
+}
+
+void Nivel::pasoNivel2(double dt)
+{
+    if (!jugador.estaActiva()) {
+        motivoDerrota = VIDAS_AGOTADAS;
+        estado = PERDIDO;
+        return;
+    }
+
+    tiempo += dt;
+    tiempoRestante -= dt;
+    invulnerabilidad = std::max(0.0, invulnerabilidad - dt);
+    tiempoAlarmaVillano = std::max(0.0, tiempoAlarmaVillano - dt);
+    tiempoAturdimientoVillano = std::max(0.0, tiempoAturdimientoVillano - dt);
+    enfriamientoAlarma = std::max(0.0, enfriamientoAlarma - dt);
+
+    if (tiempoRestante <= 0.0) {
+        tiempoRestante = 0.0;
+        motivoDerrota = TIEMPO_AGOTADO;
+        estado = PERDIDO;
+        return;
+    }
+
+    moverJugadorNivel2(dt);
+    if (estado != JUGANDO)               // abrió la puerta, nivel completado
+        return;
+
+    for (int i = 0; i < MAX_GUARDIAS; ++i)
+        if (guardias[i].estaActiva())
+            guardias[i].actualizar(dt);
+    for (int i = 0; i < MAX_ARMAS; ++i)
+        if (armas[i].estaActiva())
+            armas[i].actualizar(dt);
+
+    revisarGuardias();
+    if (estado != JUGANDO)
+        return;
+    revisarArmasNivel2();
+    if (estado != JUGANDO)
+        return;
+    revisarVillano();
+}
+
+// Se mueve en X y en Y por separado. Si el movimiento lo mete en una pared (o en la puerta
+// cerrada) se devuelve ese eje.
+void Nivel::moverJugadorNivel2(double dt)
+{
+    const double velX = direccionEntradaX * VELOCIDAD_JUGADOR_N2;
+    const double velY = direccionEntradaY * VELOCIDAD_JUGADOR_N2;
+
+    if (velX != 0.0) {
+        jugador.setVelocidad(velX, 0.0);
+        jugador.actualizar(dt);
+        if (jugadorBloqueado()) {
+            jugador.setVelocidad(-velX, 0.0);
+            jugador.actualizar(dt);
+        }
+    }
+    if (estado != JUGANDO)
+        return;
+
+    if (velY != 0.0) {
+        jugador.setVelocidad(0.0, velY);
+        jugador.actualizar(dt);
+        if (jugadorBloqueado()) {
+            jugador.setVelocidad(0.0, -velY);
+            jugador.actualizar(dt);
+        }
+    }
+    if (estado != JUGANDO)
+        return;
+
+    jugador.setVelocidad(velX, velY);    // para que la parte visual sepa hacia dónde va
+    recogerArtefactos();
+}
+
+bool Nivel::jugadorBloqueado()
+{
+    return hayPared(&jugador) || choqueConPuerta();
+}
+
+// Si toca la puerta y tiene el código y las hojas se abre y se gana el nivel. Si no, la puerta
+// se comporta como una pared. Devuelve true si sigue bloqueando el paso.
+bool Nivel::choqueConPuerta()
+{
+    for (int i = 0; i < MAX_ARTEFACTOS; ++i) {
+        ObjetosEstaticos &artefacto = artefactos[i];
+        if (!artefacto.estaActiva() || artefacto.getTipo() != PUERTA)
+            continue;
+        if (!jugador.colisionaCon(&artefacto))
+            continue;
+
+        artefacto.colocarefect(&jugador);
+        if (!artefacto.estaActiva()) {
+            estado = COMPLETADO;
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
+void Nivel::recogerArtefactos()
+{
+    for (int i = 0; i < MAX_ARTEFACTOS; ++i) {
+        ObjetosEstaticos &artefacto = artefactos[i];
+        if (!artefacto.estaActiva() || artefacto.getTipo() == PUERTA)
+            continue;
+        if (jugador.colisionaCon(&artefacto)) {
+            artefacto.colocarefect(&jugador);
+            registrarEvento(EVENTO_RECOGER_OBJETO);
+        }
+    }
+}
+
+// Si un guardia lo toca pierde una vida y queda invulnerable un ratico.
+void Nivel::revisarGuardias()
+{
+    if (invulnerabilidad > 0.0)
+        return;
+
+    for (int i = 0; i < MAX_GUARDIAS; ++i) {
+        if (!guardias[i].estaActiva() || !jugador.colisionaCon(&guardias[i]))
+            continue;
+
+        jugador.recibirDanio();
+        invulnerabilidad = TIEMPO_INVULNERABLE;
+        registrarEvento(EVENTO_GOLPE_JUGADOR);
+        if (!jugador.estaActiva()) {
+            motivoDerrota = VIDAS_AGOTADAS;
+            estado = PERDIDO;
+        }
+        return;
+    }
+}
+
+// Cuchillas, cámaras y balas, todas están en el arreglo de armas.
+void Nivel::revisarArmasNivel2()
+{
+    for (int i = 0; i < MAX_ARMAS; ++i) {
+        ObjetosArmas &arma = armas[i];
+        if (!arma.estaActiva())
+            continue;
+
+        if (arma.getTipo() == CUCHILLA) {
+            if (jugador.colisionaCon(&arma)) {
+                arma.colocarefect(&jugador);          // le quita una vida
+                registrarEvento(EVENTO_GOLPE_JUGADOR);
+                if (!jugador.estaActiva()) {
+                    motivoDerrota = VIDAS_AGOTADAS;
+                    estado = PERDIDO;
+                    return;
+                }
+            }
+        } else if (arma.getTipo() == CAMARA) {
+            if (enfriamientoAlarma <= 0.0 && arma.detecta(&jugador)) {
+                activarAlarma();
+                if (estado != JUGANDO)
+                    return;
+            }
+        } else if (arma.getTipo() == BALA) {
+            if (hayPared(&arma)) {
+                arma.desactivar();
+                continue;
+            }
+
+            bool impacto = false;
+            for (int g = 0; g < MAX_GUARDIAS && !impacto; ++g) {
+                if (guardias[g].estaActiva() && arma.colisionaCon(&guardias[g])) {
+                    guardias[g].recibirDisparo();
+                    arma.desactivar();
+                    impacto = true;
+                    if (!guardias[g].estaVivo())
+                        registrarEvento(EVENTO_GUARDIA_ELIMINADO);
+                }
+            }
+            // al villano no lo mata, solo lo aturde
+            if (!impacto && villano && villano->estaActiva() && arma.colisionaCon(villano)) {
+                tiempoAturdimientoVillano = DURACION_ATURDIMIENTO;
+                arma.desactivar();
+            }
+        }
+    }
+}
+
+void Nivel::revisarVillano()
+{
+    if (villano && villano->estaActiva() && jugador.colisionaCon(villano)) {
+        motivoDerrota = CAPTURADO;
+        estado = PERDIDO;
+    }
+}
+
+// Una cámara lo vio: se resta tiempo y el villano corre más por unos segundos.
+void Nivel::activarAlarma()
+{
+    tiempoRestante -= PENALIZACION_ALARMA;
+    tiempoAlarmaVillano = DURACION_ALARMA;
+    enfriamientoAlarma = DURACION_ALARMA;
+    registrarEvento(EVENTO_ALARMA);
+
+    if (tiempoRestante <= 0.0) {
+        tiempoRestante = 0.0;
+        motivoDerrota = TIEMPO_AGOTADO;
+        estado = PERDIDO;
+    }
+}
+
+void Nivel::setVillano(Entidades *nuevoVillano) { villano = nuevoVillano; }
+
+double Nivel::getMultiplicadorVelocidadVillano() const
+{
+    double factor = 1.0;
+    if (tiempoAturdimientoVillano > 0.0)
+        factor *= FACTOR_VELOCIDAD_ATURDIDO;
+    if (tiempoAlarmaVillano > 0.0)
+        factor *= FACTOR_VELOCIDAD_ALARMA;
+    return factor;
+}
+
+bool Nivel::villanoAturdido() const { return tiempoAturdimientoVillano > 0.0; }
+bool Nivel::alarmaActiva() const { return tiempoAlarmaVillano > 0.0; }
+bool Nivel::jugadorInvulnerable() const { return invulnerabilidad > 0.0; }
