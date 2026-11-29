@@ -21,12 +21,13 @@ enum EstadoNivel {
 enum MotivoDerrota {
     SIN_DERROTA,
     VIDAS_AGOTADAS,
-    OBSTACULO_ESTATICO
+    OBSTACULO_ESTATICO,
+    TIEMPO_AGOTADO,      // nivel 2: se acabó el tiempo
+    CAPTURADO            // nivel 2: lo atrapó Aureliano
 };
 
 // Nivel activo ( el Nivel 1: moto de 3 carriles). Contiene (composición) las
 // entidades de la partida y coordina las reglas: generación, colisiones, victoria/derrota.
-
 class Nivel
 {
 public:
@@ -38,6 +39,17 @@ public:
     static constexpr int FILAS_MAPA = 13;
     static constexpr int COLUMNAS_MAPA = 25;
     static constexpr int TAMANO_CELDA = 48;
+
+    // Valores del nivel 2. Si se siente muy fácil o muy difícil se cambian acá.
+    static constexpr double VELOCIDAD_JUGADOR_N2 = 130.0;    // px/s
+    static constexpr double VELOCIDAD_BALA = 420.0;          // px/s
+    static constexpr double TAMANO_BALA = 10.0;
+    static constexpr double TIEMPO_INVULNERABLE = 1.5;       // después de que un guardia le quita una vida
+    static constexpr double PENALIZACION_ALARMA = 10.0;      // segundos que la cámara le resta al tiempo
+    static constexpr double DURACION_ALARMA = 3.0;           // lo que dura la alarma (también es el enfriamiento)
+    static constexpr double FACTOR_VELOCIDAD_ALARMA = 1.5;   // cuánto se acelera el villano
+    static constexpr double DURACION_ATURDIMIENTO = 3.0;     // lo que dura aturdido el villano con una bala
+    static constexpr double FACTOR_VELOCIDAD_ATURDIDO = 0.4;
 
 protected:
     PersonajePrincipal jugador;
@@ -57,6 +69,16 @@ private:
     Guardia guardias[MAX_GUARDIAS];
     ObjetosEstaticos artefactos[MAX_ARTEFACTOS];
     double tiempoRestante;
+
+    // teclas que tiene presionadas y cosas que cambian mientras se juega el nivel 2
+    int direccionEntradaX = 0, direccionEntradaY = 0;   // -1, 0 o 1
+    int direccionDisparoX = 1, direccionDisparoY = 0;   // hacia dónde miró por última vez (para disparar)
+    int entradaAnteriorX = 0, entradaAnteriorY = 0;     // lo último que llegó de las teclas, para saber cuál es la nueva
+    double invulnerabilidad = 0.0;
+    double tiempoAlarmaVillano = 0.0;
+    double tiempoAturdimientoVillano = 0.0;
+    double enfriamientoAlarma = 0.0;
+    Entidades *villano = nullptr;   // Aureliano. Lo maneja el agente inteligente, el Nivel solo guarda el puntero
     //___________________________________________
 
 
@@ -105,6 +127,16 @@ private:
     //_____________________Nivel 2_____________
     void actualizarNivel2(double dt);
     bool hayPared(const Entidades *e) const;
+    void pasoNivel2(double dt);
+    void moverJugadorNivel2(double dt);
+    bool jugadorBloqueado();
+    bool choqueConPuerta();
+    void recogerArtefactos();
+    void revisarGuardias();
+    void revisarArmasNivel2();
+    void revisarVillano();
+    void activarAlarma();
+    void reiniciarEstadoNivel2();
     //_________________________________________
 
 
@@ -147,6 +179,19 @@ public:
     int getCeldaMapa(int fila, int columna) const;
     const Guardia &getGuardia(int indice) const;
     const ObjetosEstaticos &getArtefacto(int indice) const;
+
+    // entradas del nivel 2: dirección que se está presionando y disparo.
+    // No hay diagonales, si vienen dos teclas a la vez se mueve según la última que se presionó.
+    void moverJugador(int dx, int dy);
+    void disparar();
+
+    // Para el agente inteligente. Acá solo se revisa si atrapa al jugador o si una bala le pega,
+    // y se llevan los tiempos de alarma y aturdimiento. El movimiento del villano lo hace el agente.
+    void setVillano(Entidades *nuevoVillano);
+    double getMultiplicadorVelocidadVillano() const;
+    bool villanoAturdido() const;
+    bool alarmaActiva() const;
+    bool jugadorInvulnerable() const;
     //____________Nuevo Nivel 2___________________
 
     // Eventos ocurridos desde la última limpieza (0 .. getNumEventos()-1).
