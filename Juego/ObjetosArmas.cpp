@@ -8,12 +8,14 @@ namespace {
 constexpr double LIMITE_IZQUIERDO = -200.0;
 constexpr double LIMITE_DERECHO = 1600.0;
 constexpr double LIMITE_INFERIOR = 900.0;
+constexpr double PI = 3.14159265358979323846;
 }
 
 ObjetosArmas::ObjetosArmas()
     : Entidades(0.0, 0.0, 0.0, 0.0), tipo(HUECO), efectoAplicado(false),
     x0(0.0), y0(0.0), vx0(0.0), vy0(0.0), tiempoVida(0.0), tiempoTranscurrido(0.0),
-    carrilObjetivo(-1), resultadoPendiente(false)
+    carrilObjetivo(-1), resultadoPendiente(false),xPivote(0.0), yPivote(0.0), longitud(0.0), angulo(0.0),
+    alcance(0.0), enfriamiento(0.0)
 {
     activa = false;
 }
@@ -56,12 +58,78 @@ void ObjetosArmas::crearBotella(double x, double y, double ancho, double alto,
     activa = true;
 }
 
+
+
+
+//----------------Nivel 2------------------
+void ObjetosArmas::crearBala(double x, double y, double ancho, double alto, double velX, double velY)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = velX;
+    vy = velY;
+    tipo = BALA;
+    efectoAplicado = false;
+    carrilObjetivo = -1;
+    resultadoPendiente = false;
+    activa = true;
+}
+
+void ObjetosArmas::crearCuchilla(double xPivote, double yPivote, double longitud,
+                                 double ancho, double alto)
+{
+    tipo = CUCHILLA;
+    this->xPivote = xPivote;
+    this->yPivote = yPivote;
+    this->longitud = longitud;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    efectoAplicado = false;
+    carrilObjetivo = -1;
+    resultadoPendiente = false;
+    tiempoTranscurrido = 0.0;
+    enfriamiento = 0.0;
+
+    angulo = ANGULO_MAXIMO;
+    x = xPivote + longitud * std::sin(angulo) - ancho / 2.0;
+    y = yPivote + longitud * std::cos(angulo) - alto / 2.0;
+    activa = true;
+}
+
+void ObjetosArmas::crearCamara(double xPivote, double yPivote, double alcance)
+{
+    tipo = CAMARA;
+    this->xPivote = xPivote;
+    this->yPivote = yPivote;
+    this->alcance = alcance;
+    ancho = 24.0;
+    alto = 24.0;
+    x = xPivote - ancho / 2.0;
+    y = yPivote - alto / 2.0;
+    vx = vy = 0.0;
+    efectoAplicado = false;
+    carrilObjetivo = -1;
+    resultadoPendiente = false;
+    tiempoTranscurrido = 0.0;
+    angulo = 0.0;
+    activa = true;
+}
+
+//____________________________________________
+
+
+
 void ObjetosArmas::liberar()
 {
     activa = false;
     resultadoPendiente = false;
 }
 
+
+//____________AQUI SE MODIFICO________________
 void ObjetosArmas::actualizar(double dt)
 {
     if (!activa || dt <= 0.0)
@@ -72,7 +140,35 @@ void ObjetosArmas::actualizar(double dt)
         return;
     }
 
+    if (tipo ==BALA){
+        mover(dt);
+        return;
+    }
+
     tiempoTranscurrido += dt;
+
+
+
+
+    //__________________parte agregada para nivel 2___________
+    if (tipo == CUCHILLA) {
+        if (enfriamiento > 0.0)
+            enfriamiento -= dt;
+        const double w = std::sqrt(GRAVEDAD / longitud);
+        angulo = ANGULO_MAXIMO * std::cos(w * tiempoTranscurrido);
+        x = xPivote + longitud * std::sin(angulo) - ancho / 2.0;
+        y = yPivote + longitud * std::cos(angulo) - alto / 2.0;
+        return;
+    }
+
+    if (tipo == CAMARA) {
+        angulo = std::fmod(VELOCIDAD_GIRO * tiempoTranscurrido, 2.0 * PI);
+        return;
+    }
+
+    //____________________________________________________________
+
+
 
     // Movimiento parabólico: x = x0 + vx0*t ; y = y0 + vy0*t + g*t^2/2.
     x = x0 + vx0 * tiempoTranscurrido;
@@ -97,6 +193,23 @@ void ObjetosArmas::colocarefect(PersonajePrincipal *jugador)
     jugador->recibirDanio();
     efectoAplicado = true;
     desactivar();
+}
+
+bool ObjetosArmas::detecta(const Entidades *objetivo) const
+{
+    if (!activa || tipo != CAMARA || !objetivo)
+        return false;
+
+    const double dx = objetivo->getCentroX() - xPivote;
+    const double dy = objetivo->getCentroY() - yPivote;
+    if (std::sqrt(dx * dx + dy * dy) > alcance)
+        return false;
+
+    double diferencia = std::atan2(dy, dx) - angulo;
+    while (diferencia > PI) diferencia -= 2.0 * PI;
+    while (diferencia < -PI) diferencia += 2.0 * PI;
+
+    return std::abs(diferencia) <= CAMPO_VISION / 2.0;
 }
 
 void ObjetosArmas::calcularLanzamiento(double xInicial, double yInicial,
@@ -126,3 +239,7 @@ bool ObjetosArmas::huboImpacto() const { return efectoAplicado; }
 int ObjetosArmas::getCarrilObjetivo() const { return carrilObjetivo; }
 bool ObjetosArmas::resultadoPorRegistrar() const { return resultadoPendiente; }
 void ObjetosArmas::resultadoRegistrado() { resultadoPendiente = false; }
+double ObjetosArmas::getAngulo() const { return angulo; }
+double ObjetosArmas::getAlcance() const { return alcance; }
+double ObjetosArmas::getXPivote() const { return xPivote; }
+double ObjetosArmas::getYPivote() const { return yPivote; }

@@ -6,7 +6,8 @@ PersonajePrincipal::PersonajePrincipal()
     : Entidades(0.0, 0.0, 0.0, 0.0),
     vida(3), vidaMaxima(3), velocidad(400), carrilActual(1),
     estado(NORMAL), tiempoEstado(0.0), velocidadYObjetivo(0.0),
-    vxImpacto(0.0), vyImpacto(0.0), tiempoRetroceso(0.0), enRetroceso(false)
+    vxImpacto(0.0), vyImpacto(0.0), tiempoRetroceso(0.0), enRetroceso(false),
+    modoLibre(false), municion(0), tieneCodigo(false), hojas(0)
 {
     for (int i = 0; i < 3; ++i)
         yCarril[i] = 0.0;
@@ -31,6 +32,10 @@ void PersonajePrincipal::reiniciar(double x, const double yCarriles[3],
     vxImpacto = vyImpacto = 0.0;
     tiempoRetroceso = 0.0;
     enRetroceso = false;
+    modoLibre = false;
+    municion = 0;
+    tieneCodigo = false;
+    hojas = 0;
 
     for (int i = 0; i < 3; ++i)
         yCarril[i] = yCarriles[i];
@@ -40,6 +45,11 @@ void PersonajePrincipal::actualizar(double dt)
 {
     if (dt <= 0.0)
         return;
+
+    if (modoLibre== true) {
+        mover(dt);
+        return;
+    }
 
     if (enRetroceso) {
         x += vxImpacto * dt;
@@ -164,3 +174,51 @@ double PersonajePrincipal::getYCarril(int carril) const
 {
     return (carril >= 0 && carril <= 2) ? yCarril[carril] : y;
 }
+
+
+
+//----------------NIVEL 2-------
+
+void PersonajePrincipal::reiniciarLibre(double x, double y, double ancho, double alto)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    activa = true;
+
+    vida = vidaMaxima;
+    estado = NORMAL;
+    tiempoEstado = 0.0;
+    enRetroceso = false;
+    modoLibre = true;
+    municion = 0;
+    tieneCodigo = false;
+    hojas = 0;
+}
+
+void PersonajePrincipal::moverLibre(double velX, double velY)
+{
+    setVelocidad(velX, velY);
+}
+
+void PersonajePrincipal::recogerMunicion(unsigned short cantidad)
+{
+    municion += cantidad;
+}
+
+bool PersonajePrincipal::gastarMunicion()
+{
+    if (municion == 0)
+        return false;
+    --municion;
+    return true;
+}
+
+void PersonajePrincipal::recogerCodigo() { tieneCodigo = true; }
+void PersonajePrincipal::recogerHoja() { ++hojas; }
+
+unsigned short PersonajePrincipal::getMunicion() const { return municion; }
+bool PersonajePrincipal::getTieneCodigo() const { return tieneCodigo; }
+unsigned short PersonajePrincipal::getHojas() const { return hojas; }

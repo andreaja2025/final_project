@@ -27,7 +27,7 @@ T *buscarLibre(T arreglo[], int cantidad)
 
 Nivel::Nivel()
     : tiempo(0.0), estado(PREPARACION),
-    motivoDerrota(SIN_DERROTA),
+    motivoDerrota(SIN_DERROTA), numeroNivel(1), tiempoRestante(0.0),
     tiempoPreparacion(3.0), duracionPreparacion(3.0),
     duracionNivel(60.0), velocidadBase(300.0), velocidadMaxima(420.0),
     distanciaRecorrida(0.0), colisionFatalEnCurso(false), tiempoRestanteImpacto(0.0),
@@ -40,6 +40,9 @@ Nivel::Nivel()
     centroCarril[0] = 390.0;
     centroCarril[1] = 510.0;
     centroCarril[2] = 630.0;
+    for (int f = 0; f < FILAS_MAPA; ++f)
+        for (int c = 0; c < COLUMNAS_MAPA; ++c)
+            mapa[f][c] = 0;
 }
 
 Nivel::~Nivel()
@@ -50,6 +53,7 @@ Nivel::~Nivel()
 // Deja el nivel en un estado completamente limpio (se usa también para reiniciar).
 void Nivel::cargar()
 {
+    numeroNivel = 1;
     for (int i = 0; i < MAX_ESTATICOS; ++i)
         estaticos[i].desactivar();
     for (int i = 0; i < MAX_ARMAS; ++i)
@@ -79,6 +83,75 @@ void Nivel::cargar()
     jugador.reiniciar(X_JUGADOR, yTop, ANCHO_JUGADOR, ALTO_JUGADOR);
     anciano.reiniciar(X_ANCIANO, 0.0, 90.0, 100.0, 3.5);
     anciano.setCentrosCarril(centroCarril);
+    registrarEvento(EVENTO_NIVEL_INICIADO);
+}
+
+void Nivel::cargarNivel2()
+{
+    // 1 = pared, 0 = pasillo.
+    static const char *diseno[FILAS_MAPA] = {
+        "1111111111111111111111111",
+        "1000000010000000100000001",
+        "1011101010111110101111101",
+        "1000001000000010000000101",
+        "1011111011111010111110101",
+        "1000000000000000000000001",
+        "1011101111101111101111101",
+        "1000100000100000100000001",
+        "1110101110111011101111111",
+        "1000000010000000100000001",
+        "1011111011111110111111101",
+        "1000000000000000000000001",
+        "1111111111111111111111111"
+    };
+
+    numeroNivel = 2;
+    for (int f = 0; f < FILAS_MAPA; ++f)
+        for (int c = 0; c < COLUMNAS_MAPA; ++c)
+            mapa[f][c] = (diseno[f][c] == '1') ? 1 : 0;
+
+    for (int i = 0; i < MAX_ARMAS; ++i)
+        armas[i].liberar();
+    for (int i = 0; i < MAX_GUARDIAS; ++i)
+        guardias[i].desactivar();
+    for (int i = 0; i < MAX_ARTEFACTOS; ++i)
+        artefactos[i].desactivar();
+
+    tiempo = 0.0;
+    tiempoPreparacion = duracionPreparacion;
+    tiempoRestante = 120.0;
+    colisionFatalEnCurso = false;
+    motivoDerrota = SIN_DERROTA;
+    estado = PREPARACION;
+    numEventos = 0;
+    segundoCuentaAnterior = 0;
+
+    const double T = TAMANO_CELDA;
+
+    // Jugador (30x30, centrado en su celda).
+    jugador.reiniciarLibre(1 * T + 9, 11 * T + 9, 30.0, 30.0);
+
+    // Guardias (30x30): dos horizontales y uno vertical.
+    guardias[0].crear(3 * T + 9, 5 * T + 9, 30.0, 30.0, 3 * T + 9, 11 * T + 9, true);
+    guardias[1].crear(12 * T + 9, 11 * T + 9, 30.0, 30.0, 12 * T + 9, 22 * T + 9, true);
+    guardias[2].crear(23 * T + 9, 1 * T + 9, 30.0, 30.0, 1 * T + 9, 7 * T + 9, false);
+
+    // Artefactos (24x24, centrados en su celda).
+    artefactos[0].crearPistola(6 * T + 12, 11 * T + 12, 24.0, 24.0);
+    artefactos[1].crearCodigo(13 * T + 12, 9 * T + 12, 24.0, 24.0);
+    artefactos[2].crearHoja(3 * T + 12, 1 * T + 12, 24.0, 24.0);
+    artefactos[3].crearHoja(11 * T + 12, 3 * T + 12, 24.0, 24.0);
+    artefactos[4].crearHoja(5 * T + 12, 7 * T + 12, 24.0, 24.0);
+    artefactos[5].crearHoja(21 * T + 12, 9 * T + 12, 24.0, 24.0);
+    artefactos[6].crearHoja(17 * T + 12, 5 * T + 12, 24.0, 24.0);
+    artefactos[7].crearPuerta(21 * T + 4, 1 * T + 4, 40.0, 40.0);
+
+    // Trampas: cuchillas colgando del techo de su celda y cámaras en el centro de la celda.
+    armas[0].crearCuchilla(4 * T + T / 2.0, 9 * T, 40.0, 16.0, 16.0);
+    armas[1].crearCuchilla(10 * T + T / 2.0, 3 * T, 40.0, 16.0, 16.0);
+    armas[2].crearCamara(7 * T + T / 2.0, 7 * T + T / 2.0, 150.0);
+    armas[3].crearCamara(18 * T + T / 2.0, 3 * T + T / 2.0, 150.0);
+
     registrarEvento(EVENTO_NIVEL_INICIADO);
 }
 
@@ -466,3 +539,15 @@ Anciano *Nivel::getAnciano() { return &anciano; }
 const Anciano *Nivel::getAnciano() const { return &anciano; }
 const ObjetosEstaticos &Nivel::getEstatico(int indice) const { return estaticos[indice]; }
 const ObjetosArmas &Nivel::getArma(int indice) const { return armas[indice]; }
+
+
+int Nivel::getNumeroNivel() const { return numeroNivel; }
+double Nivel::getTiempoRestante() const { return tiempoRestante; }
+int Nivel::getCeldaMapa(int fila, int columna) const
+{
+    if (fila < 0 || fila >= FILAS_MAPA || columna < 0 || columna >= COLUMNAS_MAPA)
+        return 1;
+    return mapa[fila][columna];
+}
+const Guardia &Nivel::getGuardia(int indice) const { return guardias[indice]; }
+const ObjetosEstaticos &Nivel::getArtefacto(int indice) const { return artefactos[indice]; }

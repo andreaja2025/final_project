@@ -9,7 +9,11 @@ enum TipoObjetoEstatico {
     CAJA,
     CONO,
     LLANTA,
-    PREMIO      // el premio "rapidín" también es un objeto que viaja con la carretera
+    PREMIO,   // el premio "rapidín" también es un objeto que viaja con la carretera
+    CODIGO,     //código de la puerta
+    HOJA,      //libro de Gabo (Compuesto de N paginas)
+    PISTOLA,    //3 balas
+    PUERTA      // se abre si el personaje tiene el código y el libro
 };
 
 // Objetos que van apareciendo en la carretera y viajan con ella (vx, vy los fija el nivel
@@ -35,6 +39,8 @@ public:
     static constexpr double RESTITUCION = 0.65;
     static constexpr double DURACION_IMPACTO = 1.2;   // Segundos de retroceso antes de perder.
     static constexpr double DURACION_RAPIDIN = 4.5;   // Segundos que dura el premio.
+    static constexpr unsigned short MUNICION_PISTOLA = 3;
+    static constexpr unsigned short HOJAS_NECESARIAS = 3; //3 hojas necesarias
 
     ObjetosEstaticos();          // Casilla libre (inactiva).
 
@@ -43,6 +49,13 @@ public:
                         TipoObjetoEstatico tipo, int carril);
     void crearPremio(double x, double y, double ancho, double alto,
                      bool premioRapidin = true, double duracionEfect = DURACION_RAPIDIN);
+
+    //_____________NIVEL 2_______________
+    void crearPistola(double x, double y, double ancho, double alto);
+    void crearCodigo(double x, double y, double ancho, double alto);
+    void crearHoja(double x, double y, double ancho, double alto);
+    void crearPuerta(double x, double y, double ancho, double alto);
+
 
     void actualizar(double dt) override;
     void colocarefect(PersonajePrincipal *jugador);

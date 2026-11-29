@@ -4,10 +4,12 @@
 #include <random>
 #include "Entidades.h"
 #include "EventoJuego.h"
+#include "Guardia.h"
 #include "PersonajePrincipal.h"
 #include "Anciano.h"
 #include "ObjetosEstaticos.h"
 #include "ObjetosArmas.h"
+#include "Guardia.h"
 
 enum EstadoNivel {
     PREPARACION,
@@ -24,22 +26,18 @@ enum MotivoDerrota {
 
 // Nivel activo ( el Nivel 1: moto de 3 carriles). Contiene (composición) las
 // entidades de la partida y coordina las reglas: generación, colisiones, victoria/derrota.
-//
-// Memoria: todo lo que existe en la partida vive en arreglos de tamaño fijo dentro del Nivel.
-// No hay new/delete mientras se juega en nivel 1: cuando algo aparece se busca una casilla inactiva y se
-// reutiliza; cuando desaparece (choque, premio recogido, sale de pantalla) solo se desactiva.
-// Los tamaños salen de las reglas de generación (separaciones mínimas y velocidad de scroll):
-//   obstáculos: separación mínima 760 px y recorren ~1500 px  ->  2 a la vez
-//   premios:    separación mínima 2200 px                     ->  1 a la vez
-//   huecos:     separación mínima 1900 px                     ->  1 a la vez
-//   botellas:   un lanzamiento cada 2 s como mínimo y vida <= 2 s -> 1 a la vez (2 por margen)
-// Cada arreglo tiene margen de sobra; si aun así se llenara, la aparición se reintenta.
+
 class Nivel
 {
 public:
     static constexpr int MAX_ESTATICOS = 6;   // obstáculos + premios
-    static constexpr int MAX_ARMAS = 5;       // huecos + botellas
+    static constexpr int MAX_ARMAS = 8;       // huecos + botellas
     static constexpr int MAX_EVENTOS = 16;    // eventos pendientes por ciclo
+    static constexpr int MAX_GUARDIAS = 3;
+    static constexpr int MAX_ARTEFACTOS = 8;
+    static constexpr int FILAS_MAPA = 13;
+    static constexpr int COLUMNAS_MAPA = 25;
+    static constexpr int TAMANO_CELDA = 48;
 
 protected:
     PersonajePrincipal jugador;
@@ -52,6 +50,15 @@ private:
     Anciano anciano;
     ObjetosEstaticos estaticos[MAX_ESTATICOS];   // Cajas, conos, llantas y premios.
     ObjetosArmas armas[MAX_ARMAS];               // Huecos y botellas.
+
+    //____________________Nivel 2______________
+    int numeroNivel;
+    unsigned char mapa[FILAS_MAPA][COLUMNAS_MAPA];
+    Guardia guardias[MAX_GUARDIAS];
+    ObjetosEstaticos artefactos[MAX_ARTEFACTOS];
+    double tiempoRestante;
+    //___________________________________________
+
 
     double tiempoPreparacion;      // Cuenta regresiva restante.
     double duracionPreparacion;
@@ -95,6 +102,12 @@ private:
     void verificarColisiones();
     void actualizarNivel1(double dt);
 
+    //_____________________Nivel 2_____________
+    void actualizarNivel2(double dt);
+    bool hayPared(const Entidades *e) const;
+    //_________________________________________
+
+
 public:
     Nivel();
     virtual ~Nivel();
@@ -103,6 +116,7 @@ public:
     Nivel& operator=(const Nivel&) = delete;
 
     virtual void cargar();
+    void cargarNivel2();
     virtual void actualizar(double dt);
     virtual void entradas(int tecla);
     virtual bool completado() const;
@@ -127,10 +141,24 @@ public:
     const ObjetosEstaticos &getEstatico(int indice) const;
     const ObjetosArmas &getArma(int indice) const;
 
+    //____________Nuevo Nivel 2__________________
+    int getNumeroNivel() const;
+    double getTiempoRestante() const;
+    int getCeldaMapa(int fila, int columna) const;
+    const Guardia &getGuardia(int indice) const;
+    const ObjetosEstaticos &getArtefacto(int indice) const;
+    //____________Nuevo Nivel 2___________________
+
     // Eventos ocurridos desde la última limpieza (0 .. getNumEventos()-1).
     int getNumEventos() const;
     EventoJuego getEvento(int indice) const;
     void limpiarEventos();
+
+    //___________________NIVEL 2____________________
+
+
+
+
 };
 
 #endif // NIVEL_H

@@ -42,6 +42,73 @@ void ObjetosEstaticos::crearPremio(double x, double y, double ancho, double alto
     activa = true;
 }
 
+//___________________NIVEL 2_CREACION Pistola etc __________
+
+void ObjetosEstaticos::crearPistola(double x, double y, double ancho, double alto)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    tipo = PISTOLA;
+    carril = -1;
+    premioRapidin = false;
+    duracionEfect = 0.0;
+    recogido = false;
+    activa = true;
+}
+
+void ObjetosEstaticos::crearCodigo(double x, double y, double ancho, double alto)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    tipo = CODIGO;
+    carril = -1;
+    premioRapidin = false;
+    duracionEfect = 0.0;
+    recogido = false;
+    activa = true;
+}
+
+void ObjetosEstaticos::crearHoja(double x, double y, double ancho, double alto)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    tipo = HOJA;
+    carril = -1;
+    premioRapidin = false;
+    duracionEfect = 0.0;
+    recogido = false;
+    activa = true;
+}
+
+void ObjetosEstaticos::crearPuerta(double x, double y, double ancho, double alto)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    tipo = PUERTA;
+    carril = -1;
+    premioRapidin = false;
+    duracionEfect = 0.0;
+    recogido = false;
+    activa = true;
+}
+
+//__________________________________
+
+
+
+
 void ObjetosEstaticos::actualizar(double dt)
 {
     if (activa && dt > 0.0)
@@ -54,10 +121,28 @@ void ObjetosEstaticos::colocarefect(PersonajePrincipal *jugador)
     if (!jugador || !activa)
         return;
 
-    if (tipo == PREMIO)
+    if (tipo == PREMIO) {
         aplicarPremio(jugador);
-    else
+    } else if (tipo == CODIGO) {
+        jugador->recogerCodigo();
+        recogido = true;
+        desactivar();
+    } else if (tipo == HOJA) {
+        jugador->recogerHoja();
+        recogido = true;
+        desactivar();
+    } else if (tipo == PISTOLA) {
+        jugador->recogerMunicion(MUNICION_PISTOLA);
+        recogido = true;
+        desactivar();
+    } else if (tipo == PUERTA) {
+        if (jugador->getTieneCodigo() && jugador->getHojas() >= HOJAS_NECESARIAS) {
+            recogido = true;
+            desactivar();
+        }
+    } else {
         aplicarChoque(jugador);
+    }
 }
 
 // Efecto del premio: el personaje pasa a "rapidín" y el premio desaparece (casilla libre).
