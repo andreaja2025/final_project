@@ -22,6 +22,8 @@ set(PROJECT_SOURCES
     Nivel.cpp
     Entidades.h
     Entidades.cpp
+    Enemigointeligente.h
+    Enemigointeligente.cpp
     PersonajePrincipal.h
     PersonajePrincipal.cpp
     Anciano.h

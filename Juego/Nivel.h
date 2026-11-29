@@ -9,7 +9,7 @@
 #include "Anciano.h"
 #include "ObjetosEstaticos.h"
 #include "ObjetosArmas.h"
-#include "Guardia.h"
+#include "Enemigointeligente.h"
 
 enum EstadoNivel {
     PREPARACION,
@@ -78,7 +78,10 @@ private:
     double tiempoAlarmaVillano = 0.0;
     double tiempoAturdimientoVillano = 0.0;
     double enfriamientoAlarma = 0.0;
-    Entidades *villano = nullptr;   // Aureliano. Lo maneja el agente inteligente, el Nivel solo guarda el puntero
+    Enemigointeligente enemigo;     // Aureliano-Skynet: agente autónomo (percibe, razona, actúa y aprende)
+    Entidades *villano = nullptr;   // apunta a "enemigo" mientras se juega el nivel 2
+    double acumuladoAprendizaje = 0.0;
+    static constexpr double PERIODO_APRENDIZAJE = 0.25;   // cada cuánto anota por dónde pasa el jugador
     //___________________________________________
 
 
@@ -179,6 +182,7 @@ public:
     int getCeldaMapa(int fila, int columna) const;
     const Guardia &getGuardia(int indice) const;
     const ObjetosEstaticos &getArtefacto(int indice) const;
+    const Enemigointeligente &getEnemigo() const;
 
     // entradas del nivel 2: dirección que se está presionando y disparo.
     // No hay diagonales, si vienen dos teclas a la vez se mueve según la última que se presionó.

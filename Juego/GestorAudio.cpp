@@ -36,6 +36,13 @@ GestorAudio::GestorAudio(bool activo, QObject *parent)
     cargar(FX_CHOQUE,          "choque.wav",          VOLUMEN_EFECTOS, false);
     cargar(FX_VICTORIA,        "victoria.wav",        VOLUMEN_EFECTOS, false);
     cargar(FX_DERROTA,         "derrota.wav",         VOLUMEN_EFECTOS, false);
+    // Nivel 2: algunos efectos se reciclan del nivel 1 y otros son nuevos (disparo, alarma, aturdido).
+    cargar(FX_DISPARO,         "disparo.wav",         VOLUMEN_EFECTOS, false);
+    cargar(FX_RECOGER,         "premio.wav",          VOLUMEN_EFECTOS * 0.8, false);
+    cargar(FX_ALARMA,          "alarma.wav",          VOLUMEN_EFECTOS, false);
+    cargar(FX_GOLPE,           "impacto_botella.wav", VOLUMEN_EFECTOS, false);
+    cargar(FX_GUARDIA_ELIMINADO, "hueco.wav",         VOLUMEN_EFECTOS, false);
+    cargar(FX_ATURDIDO,        "aturdido.wav",        VOLUMEN_EFECTOS, false);
 
     // La música arranca sola al abrir el juego: el jugador no tiene que hacer nada.
     aplicarMusica();
@@ -203,5 +210,13 @@ void GestorAudio::procesarEvento(EventoJuego evento)
         cambiarMusica(Musica::Ninguna);
         reproducir(FX_DERROTA);
         break;
+
+    // nivel 2
+    case EVENTO_DISPARO:          reproducir(FX_DISPARO); break;
+    case EVENTO_RECOGER_OBJETO:   reproducir(FX_RECOGER); break;
+    case EVENTO_ALARMA:           reproducir(FX_ALARMA); break;
+    case EVENTO_GOLPE_JUGADOR:    reproducir(FX_GOLPE); break;
+    case EVENTO_GUARDIA_ELIMINADO: reproducir(FX_GUARDIA_ELIMINADO); break;
+    case EVENTO_VILLANO_ATURDIDO: reproducir(FX_ATURDIDO); break;
     }
 }

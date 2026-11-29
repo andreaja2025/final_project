@@ -22,7 +22,8 @@ enum EventoJuego {
     EVENTO_RECOGER_OBJETO,       // recoge la pistola, el código o una hoja
     EVENTO_ALARMA,               // una cámara lo vio
     EVENTO_GOLPE_JUGADOR,        // un guardia o una cuchilla le quitan una vida
-    EVENTO_GUARDIA_ELIMINADO
+    EVENTO_GUARDIA_ELIMINADO,
+    EVENTO_VILLANO_ATURDIDO      // una bala aturde a Aureliano-Skynet
 };
 
 #endif // EVENTOJUEGO_H

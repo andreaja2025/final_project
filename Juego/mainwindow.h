@@ -8,6 +8,7 @@
 #include <QGraphicsTextItem>
 #include <QGraphicsRectItem>
 #include <QGraphicsLineItem>
+#include <QGraphicsEllipseItem>
 #include <QGraphicsPolygonItem>
 #include <QPointF>
 #include <QList>
@@ -23,6 +24,7 @@ QT_END_NAMESPACE
 
 class GestorAudio;
 class QKeyEvent;
+class QFocusEvent;
 class QResizeEvent;
 class QShowEvent;
 class QEvent;
@@ -39,6 +41,8 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent *event) override;
+    void keyReleaseEvent(QKeyEvent *event) override;
+    void focusOutEvent(QFocusEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
     void showEvent(QShowEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -116,6 +120,58 @@ private:
     double bordeDerMostrado = 1.0e9;
     bool resultadoVisible = false;
 
+    enum PantallaVisual { SeleccionDificultad, Nivel1, Victoria1, Derrota1, Nivel2, MenuPrincipal };
+    PantallaVisual pantallaVisual = SeleccionDificultad;
+    QGraphicsPixmapItem *pantallaImagen = nullptr;
+    QGraphicsPixmapItem *laberintoItem = nullptr;
+    QGraphicsPixmapItem *jugadorNivel2Item = nullptr;
+    QList<QGraphicsItem*> elementosNivel2;          // panel y texto del menú provisional
+    QPixmap pxMenu, pxDificultad, pxVictoria1, pxDerrota1, pxCargando2;
+
+    // ---- Nivel 2 (solo visual: la lógica vive en Nivel) ----
+    QPixmap pxMuro, pxPiso;
+    QPixmap pxCaminarFrente[2], pxCaminarEspalda[2], pxCaminarLado[4], pxCaminarLadoIzq[4];
+    QPixmap pxGuardia[4][4];                        // [0 norte, 1 sur, 2 este, 3 oeste][fotograma]
+    QPixmap pxVillano[4][4];                        // [0 norte, 1 sur, 2 este, 3 oeste][fotograma]
+    QGraphicsPixmapItem *graficoVillano = nullptr;
+    QGraphicsEllipseItem *auraVillano = nullptr;
+    QGraphicsEllipseItem *halosN2[Nivel::MAX_ARTEFACTOS] = {};   // brillo bajo cada objeto
+    QGraphicsRectItem *alertaN2 = nullptr;                       // destello rojo cuando suena la alarma
+    int direccionVillano = 1;
+    QPointF posVillanoAnterior;
+    bool puertaAbiertaMostrada = false;
+    QPixmap pxCamara, pxCodigo, pxHoja, pxCuchilla, pxPistola, pxPuerta, pxBala;
+
+    // Un sprite por casilla de los arreglos del Nivel (mismo índice), creados una sola vez.
+    QGraphicsPixmapItem *graficosGuardias[Nivel::MAX_GUARDIAS] = {};
+    QGraphicsPixmapItem *graficosArtefactos[Nivel::MAX_ARTEFACTOS] = {};
+    QGraphicsPixmapItem *graficosArmasN2[Nivel::MAX_ARMAS] = {};
+    QGraphicsLineItem *cadenasN2[Nivel::MAX_ARMAS] = {};       // cadena de la cuchilla
+    QGraphicsPolygonItem *conosN2[Nivel::MAX_ARMAS] = {};      // campo de visión de la cámara
+    QList<QGraphicsItem*> itemsFijosNivel2;         // siempre visibles mientras se juega el nivel 2
+    QList<QGraphicsItem*> itemsDinamicosNivel2;     // su visibilidad la decide cada fotograma
+    QList<QGraphicsItem*> corazonesN2;
+    QGraphicsRectItem *barraHudN2 = nullptr;
+    QGraphicsRectItem *overlayN2 = nullptr;
+    QGraphicsPixmapItem *iconoBalasN2 = nullptr;
+    QGraphicsPixmapItem *iconoCodigoN2 = nullptr;
+    QGraphicsPixmapItem *iconoHojasN2 = nullptr;
+    QGraphicsTextItem *textoTiempoN2 = nullptr;
+    QGraphicsTextItem *textoBalasN2 = nullptr;
+    QGraphicsTextItem *textoCodigoN2 = nullptr;
+    QGraphicsTextItem *textoHojasN2 = nullptr;
+    QGraphicsTextItem *textoAlarmaN2 = nullptr;
+    QGraphicsTextItem *textoCuentaN2 = nullptr;
+    QGraphicsTextItem *textoResultadoN2 = nullptr;
+    QGraphicsTextItem *textoMotivoN2 = nullptr;
+    QGraphicsTextItem *textoReiniciarN2 = nullptr;
+    int tiempoN2Mostrado = -1, balasN2Mostradas = -1, codigoN2Mostrado = -1, hojasN2Mostradas = -1;
+    int vidasN2Mostradas = -1, cuentaN2Mostrada = -1, resultadoN2Mostrado = -1;
+    bool nivel2Construido = false;
+    bool teclaW = false, teclaA = false, teclaS = false, teclaD = false;   // teclas de movimiento
+    int direccionVisualNivel2 = 0;                  // 0 frente, 1 espalda, 2 derecha, 3 izquierda
+    bool nivel2VisualIniciado = false;
+
     // Animación.
     double scrollRuta;
     double tiempoAnimacion;
@@ -131,6 +187,24 @@ private:
     EstrellaVisual estrellas[MAX_ESTRELLAS];
 
     void cargarRecursos();
+    void mostrarPantallaImagen(const QPixmap &pixmap, PantallaVisual estado);
+    void construirNivel2Visual();
+    void construirLaberintoVisual();
+    void actualizarNivel2Visual();
+    void sincronizarJugadorNivel2();
+    void sincronizarGuardiasNivel2();
+    void sincronizarVillanoNivel2();
+    void sincronizarArtefactosNivel2();
+    void sincronizarArmasNivel2();
+    void sincronizarHudNivel2();
+    void iniciarNivel2Visual();
+    void reiniciarNivel2Visual();
+    void actualizarDireccionNivel2();
+    void establecerVisibilidadNivel1(bool visible);
+    void establecerVisibilidadNivel2(bool visible);
+    void ponerPixmap(QGraphicsPixmapItem *item, const QPixmap &pixmap) const;
+    QPixmap cuadroDeTira(const QPixmap &tira, int indice, int total, int ancho, int alto) const;
+    const QPixmap &pixmapDeArtefacto(TipoObjetoEstatico tipo) const;
     void construirEscenario();
     void construirHud();
     void construirResultado();

@@ -136,21 +136,30 @@ void Nivel::cargarNivel2()
     guardias[1].crear(12 * T + 9, 11 * T + 9, 30.0, 30.0, 12 * T + 9, 22 * T + 9, true);
     guardias[2].crear(23 * T + 9, 1 * T + 9, 30.0, 30.0, 1 * T + 9, 7 * T + 9, false);
 
-    // Artefactos (24x24, centrados en su celda).
-    artefactos[0].crearPistola(6 * T + 12, 11 * T + 12, 24.0, 24.0);
-    artefactos[1].crearCodigo(13 * T + 12, 9 * T + 12, 24.0, 24.0);
-    artefactos[2].crearHoja(3 * T + 12, 1 * T + 12, 24.0, 24.0);
-    artefactos[3].crearHoja(11 * T + 12, 3 * T + 12, 24.0, 24.0);
-    artefactos[4].crearHoja(5 * T + 12, 7 * T + 12, 24.0, 24.0);
+    // Artefactos (24x24, centrados en su celda). Distribución pensada como una ruta:
+    // pistola cerca de la salida -> hojas repartidas por todo el mapa (hay 5, se necesitan 3)
+    // -> código al fondo de un callejón protegido por una cuchilla -> puerta en la esquina
+    // superior derecha, vigilada por un guardia y otra cuchilla.
+    artefactos[0].crearPistola(4 * T + 12, 11 * T + 12, 24.0, 24.0);
+    artefactos[1].crearCodigo(15 * T + 12, 7 * T + 12, 24.0, 24.0);
+    artefactos[2].crearHoja(1 * T + 12, 7 * T + 12, 24.0, 24.0);
+    artefactos[3].crearHoja(7 * T + 12, 1 * T + 12, 24.0, 24.0);
+    artefactos[4].crearHoja(12 * T + 12, 3 * T + 12, 24.0, 24.0);
     artefactos[5].crearHoja(21 * T + 12, 9 * T + 12, 24.0, 24.0);
-    artefactos[6].crearHoja(17 * T + 12, 5 * T + 12, 24.0, 24.0);
+    artefactos[6].crearHoja(16 * T + 12, 3 * T + 12, 24.0, 24.0);
     artefactos[7].crearPuerta(21 * T + 4, 1 * T + 4, 40.0, 40.0);
 
     // Trampas: cuchillas colgando del techo de su celda y cámaras en el centro de la celda.
-    armas[0].crearCuchilla(4 * T + T / 2.0, 9 * T, 40.0, 16.0, 16.0);
-    armas[1].crearCuchilla(10 * T + T / 2.0, 3 * T, 40.0, 16.0, 16.0);
-    armas[2].crearCamara(7 * T + T / 2.0, 7 * T + T / 2.0, 150.0);
-    armas[3].crearCamara(18 * T + T / 2.0, 3 * T + T / 2.0, 150.0);
+    armas[0].crearCuchilla(4 * T + T / 2.0, 9 * T, 40.0, 16.0, 16.0);     // pasillo izquierdo
+    armas[1].crearCuchilla(13 * T + T / 2.0, 7 * T, 40.0, 16.0, 16.0);    // protege el código
+    armas[2].crearCamara(9 * T + T / 2.0, 3 * T + T / 2.0, 150.0);        // vigila hojas de arriba-izquierda
+    armas[3].crearCamara(19 * T + T / 2.0, 3 * T + T / 2.0, 150.0);       // vigila la zona de la puerta
+    armas[4].crearCuchilla(19 * T + T / 2.0, 1 * T, 40.0, 16.0, 16.0);    // último obstáculo antes de la puerta
+
+    // Aureliano-Skynet: parte desde el centro del laberinto y aprende por dónde pasa el jugador.
+    enemigo.reiniciar(13 * T + 9, 5 * T + 9, 30.0, 30.0, mapa, T);
+    villano = &enemigo;
+    acumuladoAprendizaje = 0.0;
 
     reiniciarEstadoNivel2();
     registrarEvento(EVENTO_NIVEL_INICIADO);
@@ -561,6 +570,7 @@ int Nivel::getCeldaMapa(int fila, int columna) const
 }
 const Guardia &Nivel::getGuardia(int indice) const { return guardias[indice]; }
 const ObjetosEstaticos &Nivel::getArtefacto(int indice) const { return artefactos[indice]; }
+const Enemigointeligente &Nivel::getEnemigo() const { return enemigo; }
 
 
 // ---------------------- Nivel 2 ----------------------
@@ -691,6 +701,15 @@ void Nivel::pasoNivel2(double dt)
     for (int i = 0; i < MAX_ARMAS; ++i)
         if (armas[i].estaActiva())
             armas[i].actualizar(dt);
+
+    // Agente autónomo: percibe al jugador (y la alarma), aprende y actúa (razona con Dijkstra).
+    enemigo.percibir(jugador.getCentroX(), jugador.getCentroY(), tiempoAlarmaVillano > 0.0);
+    acumuladoAprendizaje += dt;
+    if (acumuladoAprendizaje >= PERIODO_APRENDIZAJE) {
+        acumuladoAprendizaje -= PERIODO_APRENDIZAJE;
+        enemigo.aprender();
+    }
+    enemigo.actualizar(dt);
 
     revisarGuardias();
     if (estado != JUGANDO)
@@ -837,6 +856,8 @@ void Nivel::revisarArmasNivel2()
             // al villano no lo mata, solo lo aturde
             if (!impacto && villano && villano->estaActiva() && arma.colisionaCon(villano)) {
                 tiempoAturdimientoVillano = DURACION_ATURDIMIENTO;
+                enemigo.aturdir(DURACION_ATURDIMIENTO);
+                registrarEvento(EVENTO_VILLANO_ATURDIDO);
                 arma.desactivar();
             }
         }
