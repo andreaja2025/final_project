@@ -40,6 +40,9 @@ if(QT_VERSION_MAJOR GREATER_EQUAL 6)
     qt_add_executable(ProyectoFinal
         MANUAL_FINALIZATION
         ${PROJECT_SOURCES}
+        Guardia.h
+        Guardia.cpp
+        AgenteInteligente.h
     )
 else()
     add_executable(ProyectoFinal ${PROJECT_SOURCES})

@@ -22,6 +22,14 @@ private:
     double tiempoRetroceso;
     bool enRetroceso;
 
+    //------------NIVEL 2------------
+    bool modoLibre; //esto para ver si se puede mover libremente en el laberinto
+    unsigned short municion;
+    bool tieneCodigo;
+    unsigned short hojas;
+    //_______________________________
+
+
     void iniciarRetroceso(double velX, double velY, double duracion);
 
 public:
@@ -44,12 +52,27 @@ public:
                         double restitucion, double duracion);
     bool estaEnRetroceso() const;
 
+
     unsigned short getVida() const;
     unsigned short getVidaMaxima() const;
     int getCarril() const;
     EstadoPersonaje getEstado() const;
     double getTiempoEstado() const;
     double getYCarril(int carril) const;
+
+    //----------NIVEL 2 -------------
+    void reiniciarLibre(double x, double y, double ancho, double alto);
+    void moverLibre(double velX, double velY);
+    void recogerMunicion(unsigned short cantidad);
+    bool gastarMunicion();
+    void recogerCodigo();
+    void recogerHoja();
+
+    unsigned short getMunicion() const;
+    bool getTieneCodigo() const;
+    unsigned short getHojas() const;
+
+
 };
 
 #endif // PERSONAJEPRINCIPAL_H
