@@ -32,7 +32,7 @@ class Nivel
 {
 public:
     static constexpr int MAX_ESTATICOS = 6;   // obstáculos + premios
-    static constexpr int MAX_ARMAS = 8;       // huecos + botellas
+    static constexpr int MAX_ARMAS = 10;      // huecos + botellas/dinamitas + balas (nivel 1) o péndulos, cámaras y balas (nivel 2)
     static constexpr int MAX_EVENTOS = 16;    // eventos pendientes por ciclo
     static constexpr int MAX_GUARDIAS = 3;
     static constexpr int MAX_ARTEFACTOS = 8;
@@ -47,9 +47,15 @@ public:
     static constexpr double TIEMPO_INVULNERABLE = 1.5;       // después de que un guardia le quita una vida
     static constexpr double PENALIZACION_ALARMA = 10.0;      // segundos que la cámara le resta al tiempo
     static constexpr double DURACION_ALARMA = 3.0;           // lo que dura la alarma (también es el enfriamiento)
-    static constexpr double FACTOR_VELOCIDAD_ALARMA = 1.5;   // cuánto se acelera el villano
+    static constexpr double FACTOR_VELOCIDAD_ALARMA = 1.25;   // cuánto se acelera el villano
     static constexpr double DURACION_ATURDIMIENTO = 3.0;     // lo que dura aturdido el villano con una bala
     static constexpr double FACTOR_VELOCIDAD_ATURDIDO = 0.4;
+    static constexpr double TIEMPO_NIVEL_2 = 120.0;          // segundos para liberar a Gabo
+
+    // Valores del nivel 1 en modo difícil.
+    static constexpr double PENALIZACION_DINAMITA = 8.0;     // segundos que SUMA la dinamita al reloj
+    static constexpr double DURACION_CONGELADO = 3.0;        // lo que dura congelado el Ángel con una bala
+    static constexpr double VELOCIDAD_BALA_N1 = 900.0;       // px/s hacia la derecha
 
 protected:
     PersonajePrincipal jugador;
@@ -85,6 +91,12 @@ private:
     //___________________________________________
 
 
+    // Modo difícil del nivel 1 (no hay clases nuevas: es una bandera dentro de Nivel).
+    bool modoDificil = false;
+    double tiempoJugado = 0.0;     // segundos reales jugados: el ritmo del nivel depende de esto, no del reloj
+    int lanzamientos = 0;          // para alternar botella / dinamita
+    double distanciaPistola = 0.0, separacionPistola = 2400.0;
+
     double tiempoPreparacion;      // Cuenta regresiva restante.
     double duracionPreparacion;
     double duracionNivel;
@@ -117,12 +129,16 @@ private:
     int carrilDe(const Entidades *e) const;
     int elegirCarrilLibre(bool exigirSinObstaculoCerca);
     double velocidadActual() const;
+    bool villanoVeiaJugador = false;   // para detectar el instante en que el villano ve al jugador
     double progreso() const;
+    double progresoRitmo() const;   // cuánto ha avanzado el usuario (sube la dificultad, no el reloj)
 
     void revisarBotellas();
     void generarObstaculo();
     void generarHueco();
     void generarPremio();
+    void generarPistola();
+    void revisarBalasNivel1();
     void lanzarBotella();
     void verificarColisiones();
     void actualizarNivel1(double dt);
@@ -130,6 +146,7 @@ private:
     //_____________________Nivel 2_____________
     void actualizarNivel2(double dt);
     bool hayPared(const Entidades *e) const;
+    bool lineaLibre(double x0, double y0, double x1, double y1) const;
     void pasoNivel2(double dt);
     void moverJugadorNivel2(double dt);
     bool jugadorBloqueado();
@@ -152,6 +169,8 @@ public:
 
     virtual void cargar();
     void cargarNivel2();
+    void setModoDificil(bool dificil);
+    bool esModoDificil() const;
     virtual void actualizar(double dt);
     virtual void entradas(int tecla);
     virtual bool completado() const;
@@ -183,6 +202,9 @@ public:
     const Guardia &getGuardia(int indice) const;
     const ObjetosEstaticos &getArtefacto(int indice) const;
     const Enemigointeligente &getEnemigo() const;
+    // Distancia que recorre un rayo desde (x, y) con el ángulo dado antes de topar con un muro
+    // (se usa para que el campo de visión de las cámaras no atraviese las paredes).
+    double distanciaLibre(double x, double y, double angulo, double maximo) const;
 
     // entradas del nivel 2: dirección que se está presionando y disparo.
     // No hay diagonales, si vienen dos teclas a la vez se mueve según la última que se presionó.

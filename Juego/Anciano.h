@@ -27,6 +27,7 @@ private:
     int carrilObjetivo;          // Carril al que apunta / se alinea.
     double yObjetivo;            // Posición Y (esquina sup.) a la que se mueve.
     bool decisionTomada;
+    double tiempoCongelado;      // modo difícil: una bala lo deja inmóvil unos segundos
     double tiempoDesdeLanzamiento;
     bool lanzamientoActivo;
 
@@ -52,7 +53,12 @@ public:
     bool listoParaLanzar() const;
     // Configura 'botella' (una casilla libre del Nivel) como una botella lanzada hacia el
     // objetivo. Devuelve false si todavía no es el momento de lanzar.
-    bool lanzarBotella(ObjetosArmas *botella, double objetivoX, double objetivoY);
+    // Si 'dinamita' es true la casilla se configura como dinamita (modo difícil), no como botella.
+    bool lanzarBotella(ObjetosArmas *botella, double objetivoX, double objetivoY,
+                       bool dinamita = false);
+    void congelar(double segundos);
+    bool estaCongelado() const;
+    double getTiempoCongelado() const;
     void registrarResultado(int carril, bool impacto);
 
     void setTiempoEntreLanzamiento(double segundos);

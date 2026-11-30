@@ -29,8 +29,7 @@ class QResizeEvent;
 class QShowEvent;
 class QEvent;
 
-// Capa visual del Nivel 1. Solo dibuja el estado de Juego/Nivel (no contiene
-// reglas del juego): escenario con scroll, sprites, HUD y pantallas de resultado.
+// Capa visual del Nivel 1. Solo dibuja el estado de Juego/Nivel: escenario con scroll, sprites, HUD y pantallas de resultado.
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -108,8 +107,7 @@ private:
     QGraphicsTextItem *textoDetalle;
     QGraphicsTextItem *textoReiniciar;
 
-    // Últimos valores dibujados: los textos y las barras solo se rehacen cuando cambian
-    // (rehacer un QGraphicsTextItem obliga a Qt a volver a maquetar el texto).
+    // Últimos valores dibujados: los textos y las barras solo se rehacen cuando cambian.
     int segundosMostrados = -1;
     int anchoBarraMostrado = -1;
     int estadoMostrado = -1;
@@ -120,13 +118,32 @@ private:
     double bordeDerMostrado = 1.0e9;
     bool resultadoVisible = false;
 
-    enum PantallaVisual { SeleccionDificultad, Nivel1, Victoria1, Derrota1, Nivel2, MenuPrincipal };
+    // Pantallas con plantilla (imagen a pantalla completa): SeleccionDificultad, Victoria1, Derrota1,
+    // MenuPrincipal, Cargando1 y Cargando2 (cargas de 4 s), Victoria2 y Derrota2. Nivel1 y Nivel2 son juego.
+    enum PantallaVisual { SeleccionDificultad, Nivel1, Victoria1, Derrota1, Nivel2, MenuPrincipal,
+                          Cargando2, Victoria2, Derrota2, Cargando1 };
     PantallaVisual pantallaVisual = SeleccionDificultad;
+    bool esMusicaMenuActual = false;                // ya suena la música del menú (para no reiniciarla)
+    bool dificilPendiente = false;                  // dificultad elegida mientras se ve la carga del nivel 1
+    QTimer *temporizadorPantalla = nullptr;         // pasa solo de la transición al nivel 2 (4 s)
+    double tiempoFinN2 = 0.0;                       // pausa para ver el final del nivel 2 antes de la plantilla
     QGraphicsPixmapItem *pantallaImagen = nullptr;
     QGraphicsPixmapItem *laberintoItem = nullptr;
     QGraphicsPixmapItem *jugadorNivel2Item = nullptr;
     QList<QGraphicsItem*> elementosNivel2;          // panel y texto del menú provisional
-    QPixmap pxMenu, pxDificultad, pxVictoria1, pxDerrota1, pxCargando2;
+    // Las plantillas (imágenes grandes) NO se guardan: se cargan al mostrarse y se liberan al salir.
+
+    // ---- Nivel 1, modo difícil ----
+    QPixmap pxDinamita, pxExplosion, pxAncianoCongelado, pxPistolaN1;
+    QGraphicsPixmapItem *explosionItem = nullptr;
+    QGraphicsEllipseItem *auraHielo = nullptr;
+    QGraphicsTextItem *textoCongelado = nullptr;
+    QGraphicsTextItem *textoBonusTiempo = nullptr;
+    QGraphicsTextItem *textoMunicionN1 = nullptr;
+    QGraphicsTextItem *textoModoN1 = nullptr;
+    QGraphicsPixmapItem *iconoMunicionN1 = nullptr;
+    double tiempoExplosion = 0.0, tiempoAvisoDinamita = 0.0;
+    int municionN1Mostrada = -1;
 
     // ---- Nivel 2 (solo visual: la lógica vive en Nivel) ----
     QPixmap pxMuro, pxPiso;
@@ -140,7 +157,10 @@ private:
     int direccionVillano = 1;
     QPointF posVillanoAnterior;
     bool puertaAbiertaMostrada = false;
-    QPixmap pxCamara, pxCodigo, pxHoja, pxCuchilla, pxPistola, pxPuerta, pxBala;
+    QPixmap pxCamara, pxCodigo, pxHoja, pxCuchilla, pxPistola, pxPuerta, pxBala, pxGabo;
+    QGraphicsTextItem *textoObjetivoN2 = nullptr;
+    int objetivoN2Mostrado = -1;
+    bool gaboLiberadoMostrado = false;
 
     // Un sprite por casilla de los arreglos del Nivel (mismo índice), creados una sola vez.
     QGraphicsPixmapItem *graficosGuardias[Nivel::MAX_GUARDIAS] = {};
@@ -187,10 +207,14 @@ private:
     EstrellaVisual estrellas[MAX_ESTRELLAS];
 
     void cargarRecursos();
-    void mostrarPantallaImagen(const QPixmap &pixmap, PantallaVisual estado);
+    void cargarRecursosNivel2();
+    void liberarNivel2Visual();
+    void iniciarNivel1(bool dificil);
+    void actualizarEfectosDificil(double dt);
+    void mostrarPantallaImagen(const QString &ruta, PantallaVisual estado);
     void construirNivel2Visual();
     void construirLaberintoVisual();
-    void actualizarNivel2Visual();
+    void actualizarNivel2Visual(double dt = 0.0);
     void sincronizarJugadorNivel2();
     void sincronizarGuardiasNivel2();
     void sincronizarVillanoNivel2();
@@ -198,7 +222,6 @@ private:
     void sincronizarArmasNivel2();
     void sincronizarHudNivel2();
     void iniciarNivel2Visual();
-    void reiniciarNivel2Visual();
     void actualizarDireccionNivel2();
     void establecerVisibilidadNivel1(bool visible);
     void establecerVisibilidadNivel2(bool visible);

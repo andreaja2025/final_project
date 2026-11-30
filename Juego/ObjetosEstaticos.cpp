@@ -104,6 +104,21 @@ void ObjetosEstaticos::crearPuerta(double x, double y, double ancho, double alto
     activa = true;
 }
 
+void ObjetosEstaticos::crearGabo(double x, double y, double ancho, double alto)
+{
+    this->x = x;
+    this->y = y;
+    this->ancho = ancho;
+    this->alto = alto;
+    vx = vy = 0.0;
+    tipo = GABO;
+    carril = -1;
+    premioRapidin = false;
+    duracionEfect = 0.0;
+    recogido = false;           // "recogido" aquí significa "liberado"
+    activa = true;
+}
+
 //__________________________________
 
 
@@ -140,6 +155,8 @@ void ObjetosEstaticos::colocarefect(PersonajePrincipal *jugador)
             recogido = true;
             desactivar();
         }
+    } else if (tipo == GABO) {
+        recogido = true;        // liberado: se queda dibujado, el Nivel declara la victoria
     } else {
         aplicarChoque(jugador);
     }
@@ -181,4 +198,6 @@ void ObjetosEstaticos::aplicarChoque(PersonajePrincipal *jugador)
 TipoObjetoEstatico ObjetosEstaticos::getTipo() const { return tipo; }
 int ObjetosEstaticos::getCarril() const { return carril; }
 bool ObjetosEstaticos::esPremio() const { return tipo == PREMIO; }
+bool ObjetosEstaticos::esObstaculo() const { return tipo == CAJA || tipo == CONO || tipo == LLANTA; }
+bool ObjetosEstaticos::esRecogible() const { return tipo == PREMIO || tipo == PISTOLA; }
 bool ObjetosEstaticos::fueRecogido() const { return recogido; }

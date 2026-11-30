@@ -70,6 +70,13 @@ void Nivel::cargar()
     separacionObstaculo = 500.0;
     separacionHueco = 1400.0;
     separacionPremio = 2000.0;
+    tiempoJugado = 0.0;
+    lanzamientos = 0;
+    distanciaPistola = 0.0;
+    separacionPistola = 2400.0;
+    // En modo difícil el recorrido arranca más rápido y termina mucho más rápido.
+    velocidadBase = modoDificil ? 340.0 : 300.0;
+    velocidadMaxima = modoDificil ? 660.0 : 420.0;
     motivoDerrota = SIN_DERROTA;
     estado = PREPARACION;
     numEventos = 0;
@@ -88,20 +95,22 @@ void Nivel::cargar()
 
 void Nivel::cargarNivel2()
 {
-    // 1 = pared, 0 = pasillo.
+    // 1 = pared, 0 = pasillo. Son cuartos conectados por pasillos (no un laberinto de una sola
+    // línea): el inicio (abajo a la izquierda) solo sale por el pasillo del péndulo, y el cuarto de
+    // Gabo (arriba a la derecha) solo se entra por la puerta.
     static const char *diseno[FILAS_MAPA] = {
         "1111111111111111111111111",
-        "1000000010000000100000001",
-        "1011101010111110101111101",
-        "1000001000000010000000101",
-        "1011111011111010111110101",
-        "1000000000000000000000001",
-        "1011101111101111101111101",
-        "1000100000100000100000001",
-        "1110101110111011101111111",
-        "1000000010000000100000001",
-        "1011111011111110111111101",
-        "1000000000000000000000001",
+        "1000000011100000111110001",
+        "1000000000000000111110001",
+        "1000000001100000111110001",
+        "1110111101100000111111011",
+        "1110111000100000000000001",
+        "1000001101111011110000001",
+        "1110111101111011110000001",
+        "1110111111111011111110111",
+        "1000000110000000001000001",
+        "1000000110000000000000001",
+        "1000000110000000001000001",
         "1111111111111111111111111"
     };
 
@@ -119,7 +128,7 @@ void Nivel::cargarNivel2()
 
     tiempo = 0.0;
     tiempoPreparacion = duracionPreparacion;
-    tiempoRestante = 120.0;
+    tiempoRestante = TIEMPO_NIVEL_2;
     colisionFatalEnCurso = false;
     motivoDerrota = SIN_DERROTA;
     estado = PREPARACION;
@@ -128,40 +137,48 @@ void Nivel::cargarNivel2()
 
     const double T = TAMANO_CELDA;
 
-    // Jugador (30x30, centrado en su celda).
-    jugador.reiniciarLibre(1 * T + 9, 11 * T + 9, 30.0, 30.0);
+    // Jugador (30x30, centrado en su celda): cuarto de inicio, abajo a la izquierda.
+    jugador.reiniciarLibre(1 * T + 9, 10 * T + 9, 30.0, 30.0);
 
-    // Guardias (30x30): dos horizontales y uno vertical.
-    guardias[0].crear(3 * T + 9, 5 * T + 9, 30.0, 30.0, 3 * T + 9, 11 * T + 9, true);
-    guardias[1].crear(12 * T + 9, 11 * T + 9, 30.0, 30.0, 12 * T + 9, 22 * T + 9, true);
-    guardias[2].crear(23 * T + 9, 1 * T + 9, 30.0, 30.0, 1 * T + 9, 7 * T + 9, false);
+    // Guardias (30x30): cada uno patrulla de arriba abajo una columna de un cuarto de 3 filas.
+    // Hay que cruzar su columna a tiempo (o dispararles con la pistola).
+    guardias[0].crear(5 * T + 9, 1 * T + 9, 30.0, 30.0, 1 * T + 9, 3 * T + 9, false);     // cuarto B
+    guardias[1].crear(15 * T + 9, 9 * T + 9, 30.0, 30.0, 9 * T + 9, 11 * T + 9, false);   // cuarto D
+    guardias[2].crear(20 * T + 9, 5 * T + 9, 30.0, 30.0, 5 * T + 9, 7 * T + 9, false);    // cuarto F
 
-    // Artefactos (24x24, centrados en su celda). Distribución pensada como una ruta:
-    // pistola cerca de la salida -> hojas repartidas por todo el mapa (hay 5, se necesitan 3)
-    // -> código al fondo de un callejón protegido por una cuchilla -> puerta en la esquina
-    // superior derecha, vigilada por un guardia y otra cuchilla.
-    artefactos[0].crearPistola(4 * T + 12, 11 * T + 12, 24.0, 24.0);
-    artefactos[1].crearCodigo(15 * T + 12, 7 * T + 12, 24.0, 24.0);
-    artefactos[2].crearHoja(1 * T + 12, 7 * T + 12, 24.0, 24.0);
-    artefactos[3].crearHoja(7 * T + 12, 1 * T + 12, 24.0, 24.0);
-    artefactos[4].crearHoja(12 * T + 12, 3 * T + 12, 24.0, 24.0);
-    artefactos[5].crearHoja(21 * T + 12, 9 * T + 12, 24.0, 24.0);
-    artefactos[6].crearHoja(16 * T + 12, 3 * T + 12, 24.0, 24.0);
-    artefactos[7].crearPuerta(21 * T + 4, 1 * T + 4, 40.0, 40.0);
+    // Objetos (24x24, centrados en su celda). Ruta pensada: pistola junto al inicio ->
+    // péndulo -> hoja y guardia en el cuarto B -> código al fondo de un callejón con otro péndulo
+    // -> hoja bajo la cámara del centro -> hojas abajo (hay 4, se necesitan 3) -> puerta -> Gabo.
+    artefactos[0].crearPistola(5 * T + 12, 10 * T + 12, 24.0, 24.0);
+    artefactos[1].crearCodigo(8 * T + 12, 7 * T + 12, 24.0, 24.0);
+    artefactos[2].crearHoja(2 * T + 12, 1 * T + 12, 24.0, 24.0);
+    artefactos[3].crearHoja(11 * T + 12, 1 * T + 12, 24.0, 24.0);
+    artefactos[4].crearHoja(9 * T + 12, 11 * T + 12, 24.0, 24.0);
+    artefactos[5].crearHoja(22 * T + 12, 11 * T + 12, 24.0, 24.0);
+    artefactos[6].crearPuerta(22 * T + 4, 4 * T + 4, 40.0, 40.0);
+    artefactos[7].crearGabo(22 * T + 9, 2 * T + 4, 30.0, 40.0);
 
-    // Trampas: cuchillas colgando del techo de su celda y cámaras en el centro de la celda.
-    armas[0].crearCuchilla(4 * T + T / 2.0, 9 * T, 40.0, 16.0, 16.0);     // pasillo izquierdo
-    armas[1].crearCuchilla(13 * T + T / 2.0, 7 * T, 40.0, 16.0, 16.0);    // protege el código
-    armas[2].crearCamara(9 * T + T / 2.0, 3 * T + T / 2.0, 150.0);        // vigila hojas de arriba-izquierda
-    armas[3].crearCamara(19 * T + T / 2.0, 3 * T + T / 2.0, 150.0);       // vigila la zona de la puerta
-    armas[4].crearCuchilla(19 * T + T / 2.0, 1 * T, 40.0, 16.0, 16.0);    // último obstáculo antes de la puerta
+    // Trampas. Péndulos: cuelgan del techo de un pasillo vertical de 1 celda y cruzan una "barra"
+    // horizontal; hay que atravesar justo cuando la bola está lejos (longitud 100, hitbox 20).
+    // Las cámaras están en el centro de dos cuartos grandes y su campo de visión no atraviesa muros.
+    armas[0].crearCuchilla(3 * T + T / 2.0, 5 * T - 12.0, 100.0, 20.0, 20.0, 0.0);    // pasillo de salida
+    armas[1].crearCuchilla(8 * T + T / 2.0, 4 * T - 12.0, 100.0, 20.0, 20.0, 0.9);    // protege el código
+    armas[2].crearCamara(13 * T + T / 2.0, 3 * T + T / 2.0, 150.0);                   // cuarto del centro
+    armas[3].crearCamara(21 * T, 6 * T + T / 2.0, 140.0);                             // antesala de la puerta
 
-    // Aureliano-Skynet: parte desde el centro del laberinto y aprende por dónde pasa el jugador.
-    enemigo.reiniciar(13 * T + 9, 5 * T + 9, 30.0, 30.0, mapa, T);
+    // Aureliano-Skynet: parte en el cuarto de abajo a la derecha y aprende por dónde pasa Terminator.
+    // La puerta cuenta como muro para él hasta que se abra.
+    unsigned char mapaAgente[FILAS_MAPA][COLUMNAS_MAPA];
+    for (int f = 0; f < FILAS_MAPA; ++f)
+        for (int c = 0; c < COLUMNAS_MAPA; ++c)
+            mapaAgente[f][c] = mapa[f][c];
+    mapaAgente[4][22] = 1;
+    enemigo.reiniciar(22 * T + 9, 10 * T + 9, 30.0, 30.0, mapaAgente, T);
     villano = &enemigo;
     acumuladoAprendizaje = 0.0;
 
     reiniciarEstadoNivel2();
+    villanoVeiaJugador = false;
     registrarEvento(EVENTO_NIVEL_INICIADO);
 }
 
@@ -170,9 +187,22 @@ double Nivel::progreso() const
     return duracionNivel > 0.0 ? std::fmin(1.0, tiempo / duracionNivel) : 1.0;
 }
 
+// El ritmo (velocidad del escenario y frecuencia de lanzamientos) depende de cuánto lleva jugando
+// el usuario, no del reloj: en modo difícil la dinamita puede sumar tiempo al reloj y el nivel no
+// por eso se vuelve más lento, y el rapidín no lo acelera más.
+double Nivel::progresoRitmo() const
+{
+    if (!modoDificil)
+        return progreso();
+    return duracionNivel > 0.0 ? std::fmin(1.0, tiempoJugado / duracionNivel) : 1.0;
+}
+
+void Nivel::setModoDificil(bool dificil) { modoDificil = dificil; }
+bool Nivel::esModoDificil() const { return modoDificil; }
+
 double Nivel::velocidadActual() const
 {
-    const double base = velocidadBase + (velocidadMaxima - velocidadBase) * progreso();
+    const double base = velocidadBase + (velocidadMaxima - velocidadBase) * progresoRitmo();
     const bool rapidin = jugador.getEstado() == RAPIDIN;
     return rapidin ? base * FACTOR_RAPIDIN_SCROLL : base;
 }
@@ -267,17 +297,26 @@ void Nivel::actualizarNivel1(double dt)
     const bool rapidin = jugador.getEstado() == RAPIDIN;
 
     distanciaRecorrida += velocidad * dt;
-    tiempo += dt * (rapidin ? FACTOR_RAPIDIN_TIEMPO : 1.0);
+    tiempoJugado += dt;
+    // En modo difícil el rapidín no acelera el reloj: el tiempo corre igual para todos.
+    tiempo += dt * ((rapidin && !modoDificil) ? FACTOR_RAPIDIN_TIEMPO : 1.0);
 
     // Dificultad creciente: el Ángel lanza más seguido y con arcos más rápidos.
-    anciano.setTiempoEntreLanzamiento(3.5 - 0.9 * progreso());
-    anciano.setTiempoVuelo(1.25 - 0.30 * progreso());
+    const double ritmo = progresoRitmo();
+    if (modoDificil) {
+        anciano.setTiempoEntreLanzamiento(3.0 - 1.0 * ritmo);
+        anciano.setTiempoVuelo(1.15 - 0.35 * ritmo);
+    } else {
+        anciano.setTiempoEntreLanzamiento(3.5 - 0.9 * ritmo);
+        anciano.setTiempoVuelo(1.25 - 0.30 * ritmo);
+    }
     anciano.percibir(jugador.getCarril(), dt);
     anciano.actualizar(dt);
 
     distanciaObstaculo += velocidad * dt;
     distanciaHueco += velocidad * dt;
     distanciaPremio += velocidad * dt;
+    distanciaPistola += velocidad * dt;
 
     if (distanciaObstaculo >= separacionObstaculo)
         generarObstaculo();
@@ -285,6 +324,8 @@ void Nivel::actualizarNivel1(double dt)
         generarHueco();
     if (distanciaPremio >= separacionPremio)
         generarPremio();
+    if (modoDificil && distanciaPistola >= separacionPistola)
+        generarPistola();
 
     if (anciano.listoParaLanzar())
         lanzarBotella();
@@ -301,12 +342,13 @@ void Nivel::actualizarNivel1(double dt)
         ObjetosArmas &arma = armas[i];
         if (!arma.estaActiva())
             continue;
-        if (!arma.esBotella())
-            arma.setVelocidad(-velocidad, 0.0);
+        if (arma.viajaConCarretera())
+            arma.setVelocidad(-velocidad, 0.0);      // las botellas, dinamitas y balas vuelan solas
         arma.actualizar(dt);
     }
 
     verificarColisiones();
+    revisarBalasNivel1();
     revisarBotellas();
 
     // Si comenzó el retroceso fatal, no se continúa avanzando el mundo.
@@ -375,13 +417,13 @@ int Nivel::elegirCarrilLibre(bool exigirSinObstaculoCerca)
             continue;                                   // Ya está lejos del punto de aparición.
 
         ocupado[carrilDe(&objeto)] = true;
-        if (exigirSinObstaculoCerca && !objeto.esPremio())
+        if (exigirSinObstaculoCerca && objeto.esObstaculo())
             return -1;                                  // Nunca dos obstáculos fatales juntos.
     }
 
     for (int i = 0; i < MAX_ARMAS; ++i) {
         const ObjetosArmas &arma = armas[i];
-        if (!arma.estaActiva() || arma.esBotella())
+        if (!arma.estaActiva() || !arma.viajaConCarretera())
             continue;
         if (arma.getX() < X_APARICION - SEPARACION_MINIMA)
             continue;
@@ -456,6 +498,23 @@ void Nivel::generarPremio()
     separacionPremio = numeroAleatorio(2200, 3000);
 }
 
+// Modo difícil: una pistola viaja con la carretera (como el premio) si Terminator no tiene balas.
+void Nivel::generarPistola()
+{
+    distanciaPistola = 0.0;
+    separacionPistola = numeroAleatorio(3000, 4200);
+    if (jugador.getMunicion() > 0)
+        return;                                  // ya tiene balas: no hace falta otra
+
+    const int carril = elegirCarrilLibre(false);
+    if (carril < 0)
+        return;
+    ObjetosEstaticos *casilla = buscarLibre(estaticos, MAX_ESTATICOS);
+    if (!casilla)
+        return;
+    casilla->crearPistola(X_APARICION, centroCarril[carril] - 18.0, 52.0, 36.0);
+}
+
 void Nivel::lanzarBotella()
 {
     ObjetosArmas *casilla = buscarLibre(armas, MAX_ARMAS);
@@ -466,8 +525,12 @@ void Nivel::lanzarBotella()
     const double objetivoX = jugador.getCentroX();
     const double objetivoY = centroCarril[anciano.getCarrilObjetivo()];
 
-    if (anciano.lanzarBotella(casilla, objetivoX, objetivoY))
+    // En modo difícil se alternan: botella, dinamita, botella, dinamita...
+    const bool dinamita = modoDificil && (lanzamientos % 2 == 1);
+    if (anciano.lanzarBotella(casilla, objetivoX, objetivoY, dinamita)) {
+        ++lanzamientos;
         registrarEvento(EVENTO_LANZAMIENTO_BOTELLA);
+    }
 }
 
 void Nivel::verificarColisiones()
@@ -475,7 +538,7 @@ void Nivel::verificarColisiones()
     // 1) Obstáculos fijos: derrota inmediata (no es pérdida de vida).
     for (int i = 0; i < MAX_ESTATICOS; ++i) {
         ObjetosEstaticos &objeto = estaticos[i];
-        if (!objeto.estaActiva() || objeto.esPremio())
+        if (!objeto.estaActiva() || !objeto.esObstaculo())
             continue;
         if (jugador.colisionaCon(&objeto)) {
             // El objeto aplica su efecto: choque inelástico que hace retroceder al personaje.
@@ -488,22 +551,32 @@ void Nivel::verificarColisiones()
         }
     }
 
-    // 2) Premios.
+    // 2) Lo que se recoge: el premio (rapidín) y la pistola (modo difícil).
     for (int i = 0; i < MAX_ESTATICOS; ++i) {
         ObjetosEstaticos &objeto = estaticos[i];
-        if (!objeto.estaActiva() || !objeto.esPremio())
+        if (!objeto.estaActiva() || !objeto.esRecogible())
             continue;
         if (jugador.colisionaCon(&objeto)) {
+            const bool pistola = objeto.getTipo() == PISTOLA;
             objeto.colocarefect(&jugador);
-            registrarEvento(EVENTO_PREMIO);
+            registrarEvento(pistola ? EVENTO_RECOGER_OBJETO : EVENTO_PREMIO);
         }
     }
 
-    // 3) Botellas y huecos (quitan una vida).
+    // 3) Botellas, dinamitas y huecos. La botella y el hueco quitan una vida; la dinamita no:
+    //    le SUMA tiempo al reloj (hay que sobrevivir más segundos). Las balas son de Terminator.
     for (int i = 0; i < MAX_ARMAS; ++i) {
         ObjetosArmas &arma = armas[i];
-        if (!arma.estaActiva() || !jugador.colisionaCon(&arma))
+        if (!arma.estaActiva() || arma.getTipo() == BALA || !jugador.colisionaCon(&arma))
             continue;
+
+        if (arma.getTipo() == DINAMITA) {
+            arma.colocarefect(&jugador);
+            tiempo = std::max(0.0, tiempo - PENALIZACION_DINAMITA);
+            anciano.registrarResultado(arma.getCarrilObjetivo(), true);
+            registrarEvento(EVENTO_DINAMITA_IMPACTO);
+            continue;
+        }
 
         const bool botella = arma.esBotella();
         arma.colocarefect(&jugador);         // Se aplica una sola vez y se desactiva.
@@ -518,6 +591,26 @@ void Nivel::verificarColisiones()
             motivoDerrota = VIDAS_AGOTADAS;
             estado = PERDIDO;
             return;
+        }
+    }
+}
+
+// Modo difícil: la bala de Terminator viaja hacia la derecha. Si cruza al Ángel (que está unos
+// 60 px por encima del centro de su carril) lo congela unos segundos.
+void Nivel::revisarBalasNivel1()
+{
+    for (int i = 0; i < MAX_ARMAS; ++i) {
+        ObjetosArmas &arma = armas[i];
+        if (!arma.estaActiva() || arma.getTipo() != BALA)
+            continue;
+
+        const bool alcanzaX = arma.getCentroX() >= anciano.getX()
+                              && arma.getCentroX() <= anciano.getX() + anciano.getAncho();
+        const bool alcanzaY = std::abs(arma.getCentroY() - anciano.getCentroY()) <= anciano.getAlto() / 2.0 + 60.0;
+        if (alcanzaX && alcanzaY) {
+            anciano.congelar(DURACION_CONGELADO);
+            arma.desactivar();
+            registrarEvento(EVENTO_ANGEL_CONGELADO);
         }
     }
 }
@@ -603,6 +696,32 @@ bool Nivel::hayPared(const Entidades *e) const
     return false;
 }
 
+// Recorre el segmento cada 4 px: si pasa por una celda de muro no hay línea libre.
+bool Nivel::lineaLibre(double x0, double y0, double x1, double y1) const
+{
+    const double dx = x1 - x0, dy = y1 - y0;
+    const double largo = std::sqrt(dx * dx + dy * dy);
+    const int pasos = int(largo / 4.0) + 1;
+    const double T = TAMANO_CELDA;
+    for (int i = 0; i <= pasos; ++i) {
+        const double t = double(i) / pasos;
+        if (getCeldaMapa(int((y0 + dy * t) / T), int((x0 + dx * t) / T)) != 0)
+            return false;
+    }
+    return true;
+}
+
+// Lanza un rayo y devuelve hasta dónde llega antes del primer muro (máximo 'maximo').
+double Nivel::distanciaLibre(double x, double y, double angulo, double maximo) const
+{
+    const double T = TAMANO_CELDA;
+    const double ca = std::cos(angulo), sa = std::sin(angulo);
+    for (double d = 0.0; d < maximo; d += 4.0)
+        if (getCeldaMapa(int((y + sa * d) / T), int((x + ca * d) / T)) != 0)
+            return std::max(0.0, d - 4.0);
+    return maximo;
+}
+
 void Nivel::moverJugador(int dx, int dy)
 {
     if (numeroNivel != 2)
@@ -640,8 +759,21 @@ void Nivel::moverJugador(int dx, int dy)
 
 void Nivel::disparar()
 {
-    if (numeroNivel != 2 || estado != JUGANDO || !jugador.estaActiva())
+    if (estado != JUGANDO || !jugador.estaActiva())
         return;
+
+    // Nivel 1: solo en modo difícil, siempre hacia la derecha (hacia el Ángel).
+    if (numeroNivel == 1) {
+        if (!modoDificil || colisionFatalEnCurso)
+            return;
+        ObjetosArmas *bala = buscarLibre(armas, MAX_ARMAS);
+        if (!bala || !jugador.gastarMunicion())
+            return;
+        bala->crearBala(jugador.getX() + jugador.getAncho(), jugador.getCentroY() - TAMANO_BALA / 2.0,
+                        TAMANO_BALA, TAMANO_BALA, VELOCIDAD_BALA_N1, 0.0);
+        registrarEvento(EVENTO_DISPARO);
+        return;
+    }
 
     ObjetosArmas *casilla = buscarLibre(armas, MAX_ARMAS);
     if (!casilla || !jugador.gastarMunicion())
@@ -703,7 +835,13 @@ void Nivel::pasoNivel2(double dt)
             armas[i].actualizar(dt);
 
     // Agente autónomo: percibe al jugador (y la alarma), aprende y actúa (razona con Dijkstra).
+    enemigo.setFactorVelocidad(tiempoAlarmaVillano > 0.0 ? FACTOR_VELOCIDAD_ALARMA : 1.0);
     enemigo.percibir(jugador.getCentroX(), jugador.getCentroY(), tiempoAlarmaVillano > 0.0);
+    // Cuando el villano acaba de ver al jugador (flanco), suelta una frase.
+    const bool veAhora = enemigo.veAlJugador();
+    if (veAhora && !villanoVeiaJugador)
+        registrarEvento(EVENTO_VILLANO_VE);
+    villanoVeiaJugador = veAhora;
     acumuladoAprendizaje += dt;
     if (acumuladoAprendizaje >= PERIODO_APRENDIZAJE) {
         acumuladoAprendizaje -= PERIODO_APRENDIZAJE;
@@ -758,8 +896,8 @@ bool Nivel::jugadorBloqueado()
     return hayPared(&jugador) || choqueConPuerta();
 }
 
-// Si toca la puerta y tiene el código y las hojas se abre y se gana el nivel. Si no, la puerta
-// se comporta como una pared. Devuelve true si sigue bloqueando el paso.
+// Si toca la puerta y tiene el código y las hojas se abre. Si no, la puerta se comporta como una
+// pared. Devuelve true si sigue bloqueando el paso.
 bool Nivel::choqueConPuerta()
 {
     for (int i = 0; i < MAX_ARTEFACTOS; ++i) {
@@ -771,7 +909,11 @@ bool Nivel::choqueConPuerta()
 
         artefacto.colocarefect(&jugador);
         if (!artefacto.estaActiva()) {
-            estado = COMPLETADO;
+            // La puerta se abrió: ahora también es pasillo para Aureliano. El nivel termina
+            // cuando Terminator llega hasta Gabo y lo libera (ver recogerArtefactos).
+            registrarEvento(EVENTO_PUERTA_ABIERTA);
+            enemigo.setCelda(int(artefacto.getCentroY() / TAMANO_CELDA),
+                             int(artefacto.getCentroX() / TAMANO_CELDA), 0);
             return false;
         }
         return true;
@@ -785,6 +927,14 @@ void Nivel::recogerArtefactos()
         ObjetosEstaticos &artefacto = artefactos[i];
         if (!artefacto.estaActiva() || artefacto.getTipo() == PUERTA)
             continue;
+        if (artefacto.getTipo() == GABO) {
+            // Gabo solo se alcanza con la puerta abierta: liberarlo es ganar el nivel.
+            if (!artefacto.fueRecogido() && jugador.colisionaCon(&artefacto)) {
+                artefacto.colocarefect(&jugador);
+                estado = COMPLETADO;
+            }
+            continue;
+        }
         if (jugador.colisionaCon(&artefacto)) {
             artefacto.colocarefect(&jugador);
             registrarEvento(EVENTO_RECOGER_OBJETO);
@@ -822,8 +972,11 @@ void Nivel::revisarArmasNivel2()
             continue;
 
         if (arma.getTipo() == CUCHILLA) {
-            if (jugador.colisionaCon(&arma)) {
-                arma.colocarefect(&jugador);          // le quita una vida
+            // El péndulo no desaparece al golpear: le quita una vida y Terminator queda
+            // invulnerable un rato (igual que con los guardias), así se puede pasar.
+            if (invulnerabilidad <= 0.0 && jugador.colisionaCon(&arma)) {
+                jugador.recibirDanio();
+                invulnerabilidad = TIEMPO_INVULNERABLE;
                 registrarEvento(EVENTO_GOLPE_JUGADOR);
                 if (!jugador.estaActiva()) {
                     motivoDerrota = VIDAS_AGOTADAS;
@@ -832,7 +985,10 @@ void Nivel::revisarArmasNivel2()
                 }
             }
         } else if (arma.getTipo() == CAMARA) {
-            if (enfriamientoAlarma <= 0.0 && arma.detecta(&jugador)) {
+            // La cámara solo ve si el rayo hasta Terminator no topa con un muro.
+            if (enfriamientoAlarma <= 0.0 && arma.detecta(&jugador)
+                && lineaLibre(arma.getXPivote(), arma.getYPivote(),
+                              jugador.getCentroX(), jugador.getCentroY())) {
                 activarAlarma();
                 if (estado != JUGANDO)
                     return;

@@ -12,8 +12,9 @@ enum TipoObjetoEstatico {
     PREMIO,   // el premio "rapidín" también es un objeto que viaja con la carretera
     CODIGO,     //código de la puerta
     HOJA,      //libro de Gabo (Compuesto de N paginas)
-    PISTOLA,    //3 balas
-    PUERTA      // se abre si el personaje tiene el código y el libro
+    PISTOLA,    //3 balas (también aparece en el nivel 1 en modo difícil)
+    PUERTA,     // se abre si el personaje tiene el código y el libro
+    GABO        // el escritor atado a una silla: al tocarlo (con la puerta abierta) se gana el nivel 2
 };
 
 // Objetos que van apareciendo en la carretera y viajan con ella (vx, vy los fija el nivel
@@ -55,6 +56,7 @@ public:
     void crearCodigo(double x, double y, double ancho, double alto);
     void crearHoja(double x, double y, double ancho, double alto);
     void crearPuerta(double x, double y, double ancho, double alto);
+    void crearGabo(double x, double y, double ancho, double alto);
 
 
     void actualizar(double dt) override;
@@ -63,6 +65,8 @@ public:
     TipoObjetoEstatico getTipo() const;
     int getCarril() const;
     bool esPremio() const;
+    bool esObstaculo() const;    // CAJA, CONO o LLANTA (choque fatal)
+    bool esRecogible() const;    // PREMIO o PISTOLA (se recogen al tocarlos)
     bool fueRecogido() const;
 };
 

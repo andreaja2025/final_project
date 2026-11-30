@@ -7,8 +7,9 @@
 class Juego
 {
 private:
-    Nivel *nivel;
+    Nivel *nivel;          // solo existe el nivel que se está jugando
     bool iniciado;
+    bool modoDificil;      // se elige en la pantalla de dificultad (solo afecta al nivel 1)
 
 public:
     Juego();
@@ -17,7 +18,9 @@ public:
     Juego(const Juego&) = delete;
     Juego& operator=(const Juego&) = delete;
 
-    void iniciar();
+    void iniciar();                           // empieza el nivel 1 (destruye el nivel anterior)
+    void setModoDificil(bool dificil);
+    bool esModoDificil() const;
     void actualizar(double dt);
     void manejarEntrada(int tecla);
     void manejarMovimiento(int dx, int dy);   // nivel 2: dirección presionada (-1, 0, 1)

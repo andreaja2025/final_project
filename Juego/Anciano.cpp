@@ -10,7 +10,7 @@ Anciano::Anciano()
     temporizador(0.0), angulo(0.0), velocidadInicial(0.0), tiempoVuelo(1.25),
     velocidadVertical(260.0), alturaSobreCarril(60.0),
     carrilJugador(1), carrilObjetivo(1), yObjetivo(0.0), decisionTomada(false),
-    tiempoDesdeLanzamiento(0.0), lanzamientoActivo(false)
+    tiempoCongelado(0.0), tiempoDesdeLanzamiento(0.0), lanzamientoActivo(false)
 {
     for (int i = 0; i < 3; ++i) {
         centroCarril[i] = 0.0;
@@ -40,6 +40,7 @@ void Anciano::reiniciar(double x, double y, double ancho, double alto,
     carrilObjetivo = 1;
     yObjetivo = y;
     decisionTomada = false;
+    tiempoCongelado = 0.0;
     tiempoDesdeLanzamiento = 0.0;
     lanzamientoActivo = false;
 
@@ -107,6 +108,12 @@ void Anciano::actualizar(double dt)
     if (dt <= 0.0)
         return;
 
+    // Congelado: no se mueve, no piensa y no lanza (los proyectiles ya lanzados siguen).
+    if (tiempoCongelado > 0.0) {
+        tiempoCongelado = std::max(0.0, tiempoCongelado - dt);
+        return;
+    }
+
     temporizador += dt;
     if (lanzamientoActivo) {
         tiempoDesdeLanzamiento += dt;
@@ -138,10 +145,15 @@ bool Anciano::estaAlineado() const
 
 bool Anciano::listoParaLanzar() const
 {
-    return temporizador >= tiempoEntreLanzamiento && estaAlineado();
+    return tiempoCongelado <= 0.0 && temporizador >= tiempoEntreLanzamiento && estaAlineado();
 }
 
-bool Anciano::lanzarBotella(ObjetosArmas *botella, double objetivoX, double objetivoY)
+void Anciano::congelar(double segundos) { tiempoCongelado = std::max(tiempoCongelado, segundos); }
+bool Anciano::estaCongelado() const { return tiempoCongelado > 0.0; }
+double Anciano::getTiempoCongelado() const { return tiempoCongelado; }
+
+bool Anciano::lanzarBotella(ObjetosArmas *botella, double objetivoX, double objetivoY,
+                            bool dinamita)
 {
     if (!botella || !listoParaLanzar())
         return false;
@@ -151,8 +163,8 @@ bool Anciano::lanzarBotella(ObjetosArmas *botella, double objetivoX, double obje
     lanzamientoActivo = true;
     tiempoDesdeLanzamiento = 0.0;
 
-    const double anchoBotella = 24.0;
-    const double altoBotella = 30.0;
+    const double anchoBotella = dinamita ? 26.0 : 24.0;
+    const double altoBotella = dinamita ? 38.0 : 30.0;
 
     // La botella sale de la mano del Ángel (lado izquierdo, hacia el jugador).
     const double xInicial = x - anchoBotella / 2.0;
@@ -165,8 +177,12 @@ bool Anciano::lanzarBotella(ObjetosArmas *botella, double objetivoX, double obje
         objetivoX - anchoBotella / 2.0, objetivoY - altoBotella / 2.0,
         tiempoVuelo, velocidadInicial, angulo);
 
-    botella->crearBotella(xInicial, yInicial, anchoBotella, altoBotella,
-                          velocidadInicial, angulo, tiempoVuelo + 0.6, carrilObjetivo);
+    if (dinamita)
+        botella->crearDinamita(xInicial, yInicial, anchoBotella, altoBotella,
+                               velocidadInicial, angulo, tiempoVuelo + 0.6, carrilObjetivo);
+    else
+        botella->crearBotella(xInicial, yInicial, anchoBotella, altoBotella,
+                              velocidadInicial, angulo, tiempoVuelo + 0.6, carrilObjetivo);
     return true;
 }
 

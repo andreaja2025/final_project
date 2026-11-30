@@ -39,6 +39,18 @@ constexpr int NUM_PALMERAS = 5;
 constexpr double SEPARACION_PALMERAS = 300.0;
 constexpr int NUM_LINEAS = 9;
 
+// Plantillas a pantalla completa (se cargan solo mientras se muestran).
+const QString RUTA_MENU = ":/menu_principal.png";
+const QString RUTA_DIFICULTAD = ":/dificultad.png";
+const QString RUTA_VICTORIA1 = ":/victoria_nivel1.png";
+const QString RUTA_DERROTA1 = ":/gameover_nivel1.png";
+const QString RUTA_CARGANDO1 = ":/cargando_nivel1.png";
+const QString RUTA_CARGANDO2 = ":/cargando_nivel2.png";
+const QString RUTA_VICTORIA2 = ":/victoria_nivel2.png";
+const QString RUTA_DERROTA2 = ":/gameover_nivel2.png";
+constexpr int DURACION_TRANSICION_MS = 4000;   // las plantillas que no esperan una tecla duran 4 s
+constexpr double PAUSA_FIN_NIVEL2 = 1.6;       // para ver cómo termina el nivel 2 antes de la plantilla
+
 // Interruptor del sonido siempre está activo; en el futuro puede venir de una opción.
 constexpr bool AUDIO_ACTIVO = true;
 
@@ -86,7 +98,8 @@ MainWindow::MainWindow(QWidget *parent)
     scene->setSceneRect(0, 0, ANCHO_ESCENA, ALTO_ESCENA);
     ui->graphicsView->setScene(scene);
     ui->graphicsView->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
-    ui->graphicsView->installEventFilter(this);
+    // El filtro va en el viewport: su tamaño ya está actualizado cuando llega el Resize (en la vista no).
+    ui->graphicsView->viewport()->installEventFilter(this);
     ui->graphicsView->setFrameShape(QFrame::NoFrame);
     ui->graphicsView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     ui->graphicsView->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -103,10 +116,20 @@ MainWindow::MainWindow(QWidget *parent)
 
     construirHud();
     construirResultado();
-    mostrarPantallaImagen(pxMenu, MenuPrincipal);   // el juego abre en el menú principal
+    mostrarPantallaImagen(RUTA_MENU, MenuPrincipal);   // el juego abre en el menú principal
 
     PersonajePrincipal *jugador = juego.getNivel().getJugador();
     vidasAnteriores = jugador ? jugador->getVida() : 3;
+
+    // Transición al nivel 2: la plantilla dura 4 s y luego arranca el nivel sola.
+    temporizadorPantalla = new QTimer(this);
+    temporizadorPantalla->setSingleShot(true);
+    connect(temporizadorPantalla, &QTimer::timeout, this, [this] {
+        if (pantallaVisual == Cargando2)
+            iniciarNivel2Visual();
+        else if (pantallaVisual == Cargando1)
+            iniciarNivel1(dificilPendiente);
+    });
 
     connect(timer, &QTimer::timeout, this, &MainWindow::actualizarJuego);
     timer->setTimerType(Qt::PreciseTimer);
@@ -188,13 +211,60 @@ void MainWindow::cargarRecursos()
     pxPremio   = cargarEscalado(":/premio.png", 46, 46);
     pxCorazon  = cargarEscalado(":/corazon.png", 36, 36);
     pxPalmera  = cargarEscalado(":/palmera.png", 70, 140);
-    pxMenu = QPixmap(":/menu_principal.png");
-    pxDificultad = QPixmap(":/dificultad.png");
-    pxVictoria1 = QPixmap(":/victoria_nivel1.png");
-    pxDerrota1 = QPixmap(":/gameover_nivel1.png");
-    pxCargando2 = QPixmap(":/cargando_nivel2.png");
 
-    // ---- Nivel 2: todo se carga ya escalado al tamaño con el que se dibuja ----
+    // Recursos comunes a los dos niveles (la pistola y la bala se usan en el nivel 1 difícil y en el 2).
+    pxPistola = QPixmap(":/pistola.png").scaledToHeight(24, Qt::SmoothTransformation);
+    // La bala se dibuja por código (un punto brillante con halo).
+    pxBala = QPixmap(14, 14);
+    pxBala.fill(Qt::transparent);
+    {
+        QPainter pintor(&pxBala);
+        pintor.setRenderHint(QPainter::Antialiasing, true);
+        pintor.setPen(Qt::NoPen);
+        pintor.setBrush(QColor(255, 170, 40, 150));
+        pintor.drawEllipse(0, 0, 14, 14);
+        pintor.setBrush(QColor(255, 245, 170));
+        pintor.drawEllipse(3, 3, 8, 8);
+    }
+
+    // Modo difícil del nivel 1: dinamita, explosión y Ángel congelado.
+    pxDinamita = cargarEscalado(":/dinamita.png", 28, 38);
+    pxExplosion = cargarEscalado(":/explosion.png", 130, 130);
+    pxAncianoCongelado = cargarSpriteRecortado(":/anciano_congelado.png", 170, 170);
+    pxPistolaN1 = QPixmap(":/pistola.png").scaled(52, 36, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+    // Si falta un recurso de las entidades se usa un rectángulo de color del mismo tamaño,
+    // para que el juego siga siendo jugable (los sprites 1 a 1 siempre son QPixmap).
+    auto conRespaldo = [](QPixmap &px, int ancho, int alto, const QColor &color) {
+        if (!px.isNull())
+            return;
+        px = QPixmap(ancho, alto);
+        px.fill(color);
+    };
+    conRespaldo(pxBotella, 24, 48, QColor(40, 150, 70));
+    conRespaldo(pxHueco, 100, 42, QColor(20, 20, 20));
+    conRespaldo(pxCaja, 64, 64, QColor(180, 120, 60));
+    conRespaldo(pxCono, 46, 62, QColor(240, 120, 30));
+    conRespaldo(pxLlanta, 60, 60, QColor(30, 30, 30));
+    conRespaldo(pxPremio, 46, 46, QColor(255, 210, 40));
+
+    conRespaldo(pxPistola, 32, 24, QColor(90, 100, 120));
+    conRespaldo(pxPistolaN1, 52, 36, QColor(90, 100, 120));
+    conRespaldo(pxDinamita, 28, 38, QColor(200, 30, 30));
+    conRespaldo(pxExplosion, 130, 130, QColor(255, 150, 30));
+    conRespaldo(pxAncianoCongelado, 170, 170, QColor(140, 200, 255));
+}
+
+// Recursos que SOLO usa el nivel 2. Se cargan al entrar a él y se liberan al salir
+// (ver liberarNivel2Visual): mientras se juega el nivel 1 no ocupan memoria.
+void MainWindow::cargarRecursosNivel2()
+{
+    auto conRespaldo = [](QPixmap &px, int ancho, int alto, const QColor &color) {
+        if (!px.isNull())
+            return;
+        px = QPixmap(ancho, alto);
+        px.fill(color);
+    };
     const int T = Nivel::TAMANO_CELDA;
     pxMuro = cargarEscalado(":/muro.png", T, T);
     pxPiso = cargarEscalado(":/piso.png", T, T);
@@ -225,43 +295,16 @@ void MainWindow::cargarRecursos()
     for (int d = 0; d < 4; ++d) {
         const QPixmap tira(tirasVillano[d]);
         for (int f = 0; f < 4; ++f)
-            pxVillano[d][f] = cuadroDeTira(tira, f, 4, 50, 58);
+            pxVillano[d][f] = cuadroDeTira(tira, f, 4, 66, 70);
     }
 
     pxCamara = QPixmap(":/camara.png").scaledToHeight(30, Qt::SmoothTransformation);
     pxCodigo = QPixmap(":/codigo.png").scaledToHeight(32, Qt::SmoothTransformation);
     pxHoja = QPixmap(":/hoja.png").scaledToHeight(30, Qt::SmoothTransformation);
-    pxCuchilla = QPixmap(":/cuchilla.png").scaledToHeight(30, Qt::SmoothTransformation);
-    pxPistola = QPixmap(":/pistola.png").scaledToHeight(24, Qt::SmoothTransformation);
+    pxCuchilla = QPixmap(":/cuchilla.png").scaledToHeight(28, Qt::SmoothTransformation);
     pxPuerta = QPixmap(":/puerta.png").scaled(40, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
-    // La bala se dibuja por código (un punto brillante con halo).
-    pxBala = QPixmap(14, 14);
-    pxBala.fill(Qt::transparent);
-    {
-        QPainter pintor(&pxBala);
-        pintor.setRenderHint(QPainter::Antialiasing, true);
-        pintor.setPen(Qt::NoPen);
-        pintor.setBrush(QColor(255, 170, 40, 150));
-        pintor.drawEllipse(0, 0, 14, 14);
-        pintor.setBrush(QColor(255, 245, 170));
-        pintor.drawEllipse(3, 3, 8, 8);
-    }
-
-    // Si falta un recurso de las entidades se usa un rectángulo de color del mismo tamaño,
-    // para que el juego siga siendo jugable (los sprites 1 a 1 siempre son QPixmap).
-    auto conRespaldo = [](QPixmap &px, int ancho, int alto, const QColor &color) {
-        if (!px.isNull())
-            return;
-        px = QPixmap(ancho, alto);
-        px.fill(color);
-    };
-    conRespaldo(pxBotella, 24, 48, QColor(40, 150, 70));
-    conRespaldo(pxHueco, 100, 42, QColor(20, 20, 20));
-    conRespaldo(pxCaja, 64, 64, QColor(180, 120, 60));
-    conRespaldo(pxCono, 46, 62, QColor(240, 120, 30));
-    conRespaldo(pxLlanta, 60, 60, QColor(30, 30, 30));
-    conRespaldo(pxPremio, 46, 46, QColor(255, 210, 40));
+    pxGabo = QPixmap(":/gabo.png").scaledToHeight(62, Qt::SmoothTransformation);
 
     // Respaldo del nivel 2: si falta un recurso se ve un rectángulo del mismo tamaño.
     conRespaldo(pxMuro, T, T, QColor(110, 60, 50));
@@ -278,13 +321,13 @@ void MainWindow::cargarRecursos()
     }
     for (int d = 0; d < 4; ++d)
         for (int f = 0; f < 4; ++f)
-            conRespaldo(pxVillano[d][f], 50, 58, QColor(150, 20, 20));
+            conRespaldo(pxVillano[d][f], 66, 70, QColor(150, 20, 20));
     conRespaldo(pxCamara, 30, 30, QColor(120, 130, 140));
     conRespaldo(pxCodigo, 32, 32, QColor(60, 200, 90));
     conRespaldo(pxHoja, 24, 30, QColor(150, 100, 50));
     conRespaldo(pxCuchilla, 30, 30, QColor(90, 90, 100));
-    conRespaldo(pxPistola, 32, 24, QColor(90, 100, 120));
     conRespaldo(pxPuerta, 40, 40, QColor(120, 120, 130));
+    conRespaldo(pxGabo, 40, 62, QColor(200, 180, 120));
 }
 
 QPixmap MainWindow::cuadroDeTira(const QPixmap &tira, int indice, int total, int ancho, int alto) const
@@ -310,6 +353,7 @@ const QPixmap &MainWindow::pixmapDeArtefacto(TipoObjetoEstatico tipo) const
     case CODIGO:  return pxCodigo;
     case PISTOLA: return pxPistola;
     case PUERTA:  return pxPuerta;
+    case GABO:    return pxGabo;
     default:      break;
     }
     return pxCaja;
@@ -322,13 +366,21 @@ const QPixmap &MainWindow::pixmapDeEstatico(TipoObjetoEstatico tipo) const
     case CONO:   return pxCono;
     case LLANTA: return pxLlanta;
     case PREMIO: return pxPremio;
+    case PISTOLA: return pxPistolaN1;
+    default:     break;
     }
     return pxCaja;
 }
 
 const QPixmap &MainWindow::pixmapDeArma(TipoArma tipo) const
 {
-    return tipo == BOTELLA ? pxBotella : pxHueco;
+    switch (tipo) {
+    case BOTELLA:  return pxBotella;
+    case DINAMITA: return pxDinamita;
+    case BALA:     return pxBala;
+    default:       break;
+    }
+    return pxHueco;
 }
 
 QPixmap MainWindow::cargarSpriteRecortado(const QString &ruta, int ancho, int alto) const
@@ -521,6 +573,31 @@ void MainWindow::construirHud()
     // El mensaje de ayuda nunca cambia: se escribe y se centra una sola vez.
     textoAyuda->setPlainText("¡Prepárate!  W = carril superior   S = carril inferior");
     centrarTexto(textoAyuda, ANCHO_ESCENA / 2.0, 270);
+
+    // ---- Modo difícil: munición, aviso del tiempo que suma la dinamita y efectos (todo oculto al inicio) ----
+    iconoMunicionN1 = scene->addPixmap(pxPistola.scaledToHeight(26, Qt::SmoothTransformation));
+    iconoMunicionN1->setZValue(Z_HUD + 1);
+    textoMunicionN1 = crearTexto(14, Qt::white);
+    textoMunicionN1->setZValue(Z_HUD + 1);
+    textoModoN1 = crearTexto(11, QColor(255, 90, 70));
+    textoModoN1->setPlainText("MODO DIFÍCIL");
+    textoModoN1->setZValue(Z_HUD + 1);
+    textoBonusTiempo = crearTexto(26, QColor(255, 80, 60), true);
+    textoBonusTiempo->setPlainText(QString("+%1 s  ¡DINAMITA!").arg(int(Nivel::PENALIZACION_DINAMITA)));
+    centrarTexto(textoBonusTiempo, ANCHO_ESCENA / 2.0, 74);
+    textoBonusTiempo->setZValue(Z_HUD + 3);
+    explosionItem = scene->addPixmap(pxExplosion);
+    explosionItem->setZValue(96);
+    auraHielo = scene->addEllipse(-95, -105, 190, 210, QPen(QColor(210, 245, 255), 3),
+                                  QBrush(QColor(120, 205, 255, 70)));
+    auraHielo->setZValue(Z_ANCIANO + 1);
+    textoCongelado = crearTexto(17, QColor(170, 230, 255), true);
+    textoCongelado->setZValue(Z_ANCIANO + 2);
+    for (QGraphicsItem *item : {static_cast<QGraphicsItem*>(iconoMunicionN1), static_cast<QGraphicsItem*>(textoMunicionN1),
+                                static_cast<QGraphicsItem*>(textoModoN1), static_cast<QGraphicsItem*>(textoBonusTiempo),
+                                static_cast<QGraphicsItem*>(explosionItem), static_cast<QGraphicsItem*>(auraHielo),
+                                static_cast<QGraphicsItem*>(textoCongelado)})
+        item->setVisible(false);
 }
 
 void MainWindow::construirResultado()
@@ -584,6 +661,29 @@ void MainWindow::crearEfectoColision(bool fatal)
     }
 }
 
+// Explosión de la dinamita (sobre Terminator) y aviso "+8 s" junto al reloj.
+void MainWindow::actualizarEfectosDificil(double dt)
+{
+    const PersonajePrincipal *jugador = juego.getNivel().getJugador();
+    if (tiempoExplosion > 0.0 && jugador) {
+        tiempoExplosion -= dt;
+        mostrar(explosionItem, tiempoExplosion > 0.0);
+        explosionItem->setPos(jugador->getCentroX() - explosionItem->boundingRect().width() / 2.0,
+                              jugador->getCentroY() - explosionItem->boundingRect().height() / 2.0);
+        explosionItem->setScale(0.6 + (0.45 - std::max(0.0, tiempoExplosion)) * 2.2);
+        explosionItem->setTransformOriginPoint(explosionItem->boundingRect().center());
+        explosionItem->setOpacity(std::clamp(tiempoExplosion / 0.45, 0.0, 1.0));
+    } else {
+        mostrar(explosionItem, false);
+    }
+    if (tiempoAvisoDinamita > 0.0) {
+        tiempoAvisoDinamita -= dt;
+        mostrar(textoBonusTiempo, tiempoAvisoDinamita > 0.0);
+    } else {
+        mostrar(textoBonusTiempo, false);
+    }
+}
+
 void MainWindow::actualizarEfectosColision(double dt)
 {
     for (int i=0; i<MAX_ESTRELLAS; ++i) {
@@ -603,54 +703,76 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 {
     if (event->isAutoRepeat()) { QMainWindow::keyPressEvent(event); return; }
     const int tecla = event->key();
-    if (pantallaVisual == SeleccionDificultad) {
-        if (tecla == Qt::Key_E) {
-            // Siempre se arranca desde cero (si se viene del menú, el nivel tenía otro estado).
-            reiniciarPartida();
-            pantallaVisual = Nivel1; scene->setSceneRect(0,0,ANCHO_ESCENA,ALTO_ESCENA);
-            establecerVisibilidadNivel1(true); mostrarPantallaImagen(QPixmap(), Nivel1);
-            mostrar(overlay,false); mostrar(panelResultado,false);
-            reloj.restart(); ajustarVista(); return;
-        }
-        if (tecla == Qt::Key_D) { mostrarPantallaImagen(pxDificultad, SeleccionDificultad); return; }
-        if (tecla == Qt::Key_M || tecla == Qt::Key_Escape) { mostrarPantallaImagen(pxMenu, MenuPrincipal); return; }
-    } else if (pantallaVisual == Victoria1) {
-        if (tecla == Qt::Key_N) { mostrarPantallaImagen(pxCargando2, Nivel2); QTimer::singleShot(900,this,[this]{ iniciarNivel2Visual(); }); return; }
-        if (tecla == Qt::Key_M) { mostrarPantallaImagen(pxMenu, MenuPrincipal); return; }
-    } else if (pantallaVisual == Derrota1) {
-        if (tecla == Qt::Key_R) { scene->setSceneRect(0,0,ANCHO_ESCENA,ALTO_ESCENA); establecerVisibilidadNivel1(true); pantallaVisual=Nivel1; reiniciarPartida(); mostrarPantallaImagen(QPixmap(), Nivel1); mostrar(overlay,false); resultadoVisible=false; ajustarVista(); return; }
-        if (tecla == Qt::Key_M) { mostrarPantallaImagen(pxMenu, MenuPrincipal); return; }
-    } else if (pantallaVisual == MenuPrincipal) {
-        // 1 = nivel 1 (pasa por la selección de dificultad), 2 = nivel 2 (pantalla de carga).
-        if (tecla == Qt::Key_1) { mostrarPantallaImagen(pxDificultad, SeleccionDificultad); return; }
-        if (tecla == Qt::Key_2) {
-            mostrarPantallaImagen(pxCargando2, Nivel2);
-            QTimer::singleShot(900, this, [this]{ if (pantallaVisual == Nivel2 && !nivel2VisualIniciado) iniciarNivel2Visual(); });
-            return;
-        }
-    } else if (pantallaVisual == Nivel2) {
-        if (!nivel2VisualIniciado) { QMainWindow::keyPressEvent(event); return; }   // pantalla de carga
-        const EstadoNivel estado = juego.getNivel().getEstado();
-        if (estado == COMPLETADO || estado == PERDIDO) {
-            if (tecla == Qt::Key_R) { reiniciarNivel2Visual(); return; }
-            if (tecla == Qt::Key_M) { mostrarPantallaImagen(pxMenu, MenuPrincipal); return; }
-        } else {
-            // El movimiento se calcula con las teclas que siguen presionadas (ver keyReleaseEvent).
-            if (tecla == Qt::Key_W || tecla == Qt::Key_Up)         { teclaW = true; actualizarDireccionNivel2(); return; }
-            else if (tecla == Qt::Key_S || tecla == Qt::Key_Down)  { teclaS = true; actualizarDireccionNivel2(); return; }
-            else if (tecla == Qt::Key_A || tecla == Qt::Key_Left)  { teclaA = true; actualizarDireccionNivel2(); return; }
-            else if (tecla == Qt::Key_D || tecla == Qt::Key_Right) { teclaD = true; actualizarDireccionNivel2(); return; }
-            else if (tecla == Qt::Key_Q) { juego.getNivel().disparar(); return; }
-        }
-    } else if (pantallaVisual == Nivel1) {
-        Nivel &nivel=juego.getNivel();
-        if(nivel.getEstado()==COMPLETADO || nivel.getEstado()==PERDIDO) {
-            if(tecla==Qt::Key_R) { reiniciarPartida(); return; }
-            if(tecla==Qt::Key_M) { mostrarPantallaImagen(pxMenu, MenuPrincipal); return; }
-        } else if(tecla==Qt::Key_W || tecla==Qt::Key_Up) { juego.manejarEntrada('W'); return; }
-        else if(tecla==Qt::Key_S || tecla==Qt::Key_Down) { juego.manejarEntrada('S'); return; }
+
+    switch (pantallaVisual) {
+    case MenuPrincipal:
+        // 1 = nivel 1 (pasa por la selección de dificultad), 2 = nivel 2 (transición de 4 s).
+        if (tecla == Qt::Key_1) { mostrarPantallaImagen(RUTA_DIFICULTAD, SeleccionDificultad); return; }
+        if (tecla == Qt::Key_2) { mostrarPantallaImagen(RUTA_CARGANDO2, Cargando2); return; }
+        break;
+
+    case SeleccionDificultad:
+        // Tras elegir la dificultad se ve la pantalla de carga del nivel 1 (4 s) y luego arranca sola.
+        if (tecla == Qt::Key_E) { dificilPendiente = false; mostrarPantallaImagen(RUTA_CARGANDO1, Cargando1); return; }   // fácil
+        if (tecla == Qt::Key_D) { dificilPendiente = true;  mostrarPantallaImagen(RUTA_CARGANDO1, Cargando1); return; }   // difícil
+        if (tecla == Qt::Key_M || tecla == Qt::Key_Escape) { mostrarPantallaImagen(RUTA_MENU, MenuPrincipal); return; }
+        break;
+
+    case Victoria1:
+        if (tecla == Qt::Key_N) { mostrarPantallaImagen(RUTA_CARGANDO2, Cargando2); return; }
+        if (tecla == Qt::Key_M) { mostrarPantallaImagen(RUTA_MENU, MenuPrincipal); return; }
+        break;
+
+    case Derrota1:
+        if (tecla == Qt::Key_R) { iniciarNivel1(juego.esModoDificil()); return; }
+        if (tecla == Qt::Key_M) { mostrarPantallaImagen(RUTA_MENU, MenuPrincipal); return; }
+        break;
+
+    case Cargando1:
+    case Cargando2:
+        return;                                   // la transición dura 4 s y no espera ninguna tecla
+
+    case Victoria2:
+    case Derrota2:
+        if (tecla == Qt::Key_R) { iniciarNivel2Visual(); return; }
+        if (tecla == Qt::Key_M) { mostrarPantallaImagen(RUTA_MENU, MenuPrincipal); return; }
+        break;
+
+    case Nivel2:
+        // El movimiento se calcula con las teclas que siguen presionadas (ver keyReleaseEvent).
+        if (juego.getNivel().getEstado() == COMPLETADO || juego.getNivel().getEstado() == PERDIDO)
+            return;                               // se está viendo el final: enseguida sale la plantilla
+        if (tecla == Qt::Key_W || tecla == Qt::Key_Up)         { teclaW = true; actualizarDireccionNivel2(); return; }
+        else if (tecla == Qt::Key_S || tecla == Qt::Key_Down)  { teclaS = true; actualizarDireccionNivel2(); return; }
+        else if (tecla == Qt::Key_A || tecla == Qt::Key_Left)  { teclaA = true; actualizarDireccionNivel2(); return; }
+        else if (tecla == Qt::Key_D || tecla == Qt::Key_Right) { teclaD = true; actualizarDireccionNivel2(); return; }
+        else if (tecla == Qt::Key_Q) { juego.getNivel().disparar(); return; }
+        break;
+
+    case Nivel1: {
+        Nivel &nivel = juego.getNivel();
+        if (nivel.getEstado() == COMPLETADO || nivel.getEstado() == PERDIDO) {
+            if (tecla == Qt::Key_R) { reiniciarPartida(); return; }
+            if (tecla == Qt::Key_M) { mostrarPantallaImagen(RUTA_MENU, MenuPrincipal); return; }
+        } else if (tecla == Qt::Key_W || tecla == Qt::Key_Up) { juego.manejarEntrada('W'); return; }
+        else if (tecla == Qt::Key_S || tecla == Qt::Key_Down) { juego.manejarEntrada('S'); return; }
+        else if (tecla == Qt::Key_Q) { nivel.disparar(); return; }      // pistola (solo modo difícil)
+        break;
+    }
     }
     QMainWindow::keyPressEvent(event);
+}
+
+// Arranca el nivel 1 desde cero con la dificultad elegida (E = fácil, D = difícil).
+void MainWindow::iniciarNivel1(bool dificil)
+{
+    liberarNivel2Visual();                        // si venía del nivel 2, su parte visual se libera
+    juego.setModoDificil(dificil);
+    setWindowTitle(dificil ? "Operación Macondo | Nivel 1 (difícil)" : "Operación Macondo | Nivel 1");
+    reiniciarPartida();                           // Juego::iniciar() crea un Nivel nuevo (solo nivel 1)
+    mostrarPantallaImagen(QString(), Nivel1);     // sin plantilla: se ve el juego
+    audio->musicaNivel1();
+    reloj.restart();
 }
 
 // Nivel 2: al soltar una tecla se deja de avanzar en esa dirección (antes solo se registraba
@@ -658,7 +780,7 @@ void MainWindow::keyPressEvent(QKeyEvent *event)
 void MainWindow::keyReleaseEvent(QKeyEvent *event)
 {
     if (event->isAutoRepeat()) { QMainWindow::keyReleaseEvent(event); return; }
-    if (pantallaVisual == Nivel2 && nivel2VisualIniciado) {
+    if (pantallaVisual == Nivel2) {
         const int tecla = event->key();
         bool conocida = true;
         if (tecla == Qt::Key_W || tecla == Qt::Key_Up) teclaW = false;
@@ -675,7 +797,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event)
 void MainWindow::focusOutEvent(QFocusEvent *event)
 {
     teclaW = teclaA = teclaS = teclaD = false;
-    if (pantallaVisual == Nivel2 && nivel2VisualIniciado)
+    if (pantallaVisual == Nivel2)
         juego.manejarMovimiento(0, 0);
     QMainWindow::focusOutEvent(event);
 }
@@ -691,6 +813,9 @@ void MainWindow::resizeEvent(QResizeEvent *event)
 {
     QMainWindow::resizeEvent(event);
     ajustarVista();
+    // Al maximizar, el layout puede terminar de acomodar la vista después de este evento:
+    // se vuelve a ajustar apenas se procese la cola de eventos.
+    QTimer::singleShot(0, this, &MainWindow::ajustarVista);
 }
 
 void MainWindow::showEvent(QShowEvent *event)
@@ -701,22 +826,36 @@ void MainWindow::showEvent(QShowEvent *event)
 
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
-    if (watched == ui->graphicsView && event->type() == QEvent::Resize) {
+    // El Resize del viewport llega con su tamaño ya actualizado: aquí sí se puede reajustar la vista.
+    if (ui && ui->graphicsView && watched == ui->graphicsView->viewport() && event->type() == QEvent::Resize)
         ajustarVista();
-    }
 
     return QMainWindow::eventFilter(watched, event);
 }
 
+// Plantillas: la imagen CUBRE toda la ventana (se recorta un poco si la proporción no es 16:9).
+// Juego: se ve entero (el nivel 1 extiende su fondo para llenar los lados). Se calcula la escala a mano
+// con el tamaño real del viewport (fitInView resta un margen y deja franjas).
 void MainWindow::ajustarVista()
 {
-    if (!ui->graphicsView || !scene)
+    if (!ui || !ui->graphicsView || !scene)
         return;
 
-    ui->graphicsView->setTransformationAnchor(QGraphicsView::AnchorViewCenter);
-    ui->graphicsView->setResizeAnchor(QGraphicsView::AnchorViewCenter);
+    const QSize vp = ui->graphicsView->viewport()->size();
+    const QRectF area = scene->sceneRect();
+    if (vp.isEmpty() || area.isEmpty())
+        return;
+
+    const bool plantilla = pantallaVisual != Nivel1 && pantallaVisual != Nivel2;
+    const double ex = vp.width() / area.width();
+    const double ey = vp.height() / area.height();
+    const double escala = plantilla ? std::max(ex, ey) : std::min(ex, ey);
+
+    ui->graphicsView->setTransformationAnchor(QGraphicsView::NoAnchor);
+    ui->graphicsView->setResizeAnchor(QGraphicsView::NoAnchor);
     ui->graphicsView->setAlignment(Qt::AlignCenter);
-    ui->graphicsView->fitInView(scene->sceneRect(), Qt::KeepAspectRatio);
+    ui->graphicsView->setTransform(QTransform::fromScale(escala, escala));
+    ui->graphicsView->centerOn(area.center());
     adaptarEscenarioAVista();
 }
 
@@ -810,6 +949,10 @@ void MainWindow::reiniciarPartida()
     scrollRuta = 0.0;
     tiempoParpadeo = 0.0;
     resultadoVisible = false;
+    tiempoExplosion = tiempoAvisoDinamita = 0.0;
+    municionN1Mostrada = -1;
+    mostrar(explosionItem, false); mostrar(textoBonusTiempo, false);
+    mostrar(auraHielo, false); mostrar(textoCongelado, false);
     PersonajePrincipal *jugador = juego.getNivel().getJugador();
     vidasAnteriores = jugador ? jugador->getVida() : 3;
     reloj.restart();
@@ -820,17 +963,25 @@ void MainWindow::actualizarJuego()
     // Se limita dt para que un tirón (p. ej. al mover la ventana) no atraviese objetos.
     const double dt = std::min(reloj.restart() / 1000.0, 0.05);
 
-    if (pantallaVisual == SeleccionDificultad || pantallaVisual == Victoria1 || pantallaVisual == Derrota1 || pantallaVisual == MenuPrincipal || (pantallaVisual == Nivel2 && !nivel2VisualIniciado)) return;
+    // Las plantillas son imágenes quietas: no hay nada que actualizar.
+    if (pantallaVisual != Nivel1 && pantallaVisual != Nivel2) return;
     juego.actualizar(dt);
     tiempoAnimacion += dt;
-    if (pantallaVisual == Nivel2) { actualizarNivel2Visual(); return; }
+    if (pantallaVisual == Nivel2) { actualizarNivel2Visual(dt); return; }
 
     // El nivel informa qué pasó (colisiones, premios, fin...) y el audio lo convierte en sonido.
     Nivel &nivel = juego.getNivel();
-    for (int i = 0; i < nivel.getNumEventos(); ++i)
-        audio->procesarEvento(nivel.getEvento(i));
+    for (int i = 0; i < nivel.getNumEventos(); ++i) {
+        const EventoJuego evento = nivel.getEvento(i);
+        audio->procesarEvento(evento);
+        if (evento == EVENTO_DINAMITA_IMPACTO) {       // explosión y aviso de los segundos que suma
+            tiempoExplosion = 0.45;
+            tiempoAvisoDinamita = 1.5;
+        }
+    }
     nivel.limpiarEventos();
 
+    actualizarEfectosDificil(dt);
     actualizarEfectosColision(dt);
     actualizarEscenario(dt);
     sincronizarJugador(dt);
@@ -962,8 +1113,11 @@ void MainWindow::sincronizarAnciano()
     const Anciano *anciano = juego.getNivel().getAnciano();
     if (!anciano || !ancianoItem) return;
     const QRectF r=ancianoItem->boundingRect();
+    const bool congelado = anciano->estaCongelado();
     QPixmap frame=pxAnciano;
-    if(anciano->getLanzamientoActivo()) {
+    if (congelado) {
+        frame = pxAncianoCongelado;            // bloque de hielo: no se mueve ni bate las alas
+    } else if(anciano->getLanzamientoActivo()) {
         const double t=anciano->getTiempoDesdeLanzamiento();
         if(t<0.20) frame=pxAncianoPreparando;
         else if(t<0.42) frame=pxAncianoLanzando;
@@ -974,11 +1128,22 @@ void MainWindow::sincronizarAnciano()
     }
     if(auto *pix=qgraphicsitem_cast<QGraphicsPixmapItem*>(ancianoItem))
         if(!frame.isNull() && pix->pixmap().cacheKey()!=frame.cacheKey()) pix->setPixmap(frame);
-    const double aleteo=std::sin(tiempoAnimacion*7.0);
-    ancianoItem->setPos(anciano->getCentroX()-r.width()/2.0,
-                        anciano->getCentroY()-r.height()/2.0+aleteo*3.0);
-    ancianoItem->setTransformOriginPoint(r.center());
+    const double aleteo = congelado ? 0.0 : std::sin(tiempoAnimacion*7.0);
+    ancianoItem->setPos(anciano->getCentroX()-ancianoItem->boundingRect().width()/2.0,
+                        anciano->getCentroY()-ancianoItem->boundingRect().height()/2.0+aleteo*3.0);
+    ancianoItem->setTransformOriginPoint(ancianoItem->boundingRect().center());
     ancianoItem->setRotation(aleteo*1.5);
+    (void)r;
+
+    // Efecto visible del congelamiento: halo celeste que pulsa y la cuenta de lo que falta.
+    mostrar(auraHielo, congelado && pantallaVisual == Nivel1);
+    mostrar(textoCongelado, congelado && pantallaVisual == Nivel1);
+    if (congelado && auraHielo && textoCongelado) {
+        auraHielo->setPos(anciano->getCentroX(), anciano->getCentroY());
+        auraHielo->setOpacity(0.6 + 0.4 * std::sin(tiempoAnimacion * 9.0));
+        textoCongelado->setPlainText(QString("¡CONGELADO!  %1 s").arg(anciano->getTiempoCongelado(), 0, 'f', 1));
+        centrarTexto(textoCongelado, anciano->getCentroX(), anciano->getY() - 52.0);
+    }
 }
 
 // Cada casilla del Nivel tiene su sprite (mismo índice). Casilla activa = sprite visible y
@@ -1005,12 +1170,13 @@ void MainWindow::sincronizarEntidades()
             grafico->setVisible(true);
         }
 
+        ponerPixmap(grafico, pixmapDeEstatico(objeto.getTipo()));   // la casilla pudo cambiar de tipo
         const QRectF r = grafico->boundingRect();
         grafico->setPos(objeto.getCentroX() - r.width() / 2.0,
                         objeto.getCentroY() - r.height() / 2.0);
         // Los objetos de carriles inferiores se dibujan encima de los superiores.
         grafico->setZValue(Z_ENTIDAD + objeto.getCentroY() / 1000.0);
-        if (objeto.esPremio())
+        if (objeto.esRecogible())
             grafico->setScale(1.0 + 0.10 * std::sin(tiempoAnimacion * 8.0));   // el premio "late"
     }
 
@@ -1031,10 +1197,11 @@ void MainWindow::sincronizarEntidades()
             grafico->setVisible(true);
         }
 
+        ponerPixmap(grafico, pixmapDeArma(arma.getTipo()));
         const QRectF r = grafico->boundingRect();
         grafico->setPos(arma.getCentroX() - r.width() / 2.0,
                         arma.getCentroY() - r.height() / 2.0);
-        if (arma.esBotella()) {
+        if (arma.esProyectil()) {
             grafico->setZValue(Z_BOTELLA);
             grafico->setRotation(tiempoAnimacion * 520.0);      // La botella gira en el aire.
         } else {
@@ -1063,6 +1230,23 @@ void MainWindow::sincronizarHud()
             corazones[i]->setPos(bordeIzqHud + 20.0 + i * 44.0, 17.0);
             corazones[i]->setOpacity(i < vidas ? 1.0 : 0.2);
         }
+        iconoMunicionN1->setPos(bordeIzqHud + 180.0, 22.0);
+        textoMunicionN1->setPos(bordeIzqHud + 222.0, 20.0);
+        textoModoN1->setPos(bordeIzqHud + 20.0, 52.0);
+    }
+
+    // Modo difícil: munición de la pistola y etiqueta del modo.
+    const bool dificil = nivel.esModoDificil();
+    mostrar(iconoMunicionN1, dificil);
+    mostrar(textoMunicionN1, dificil);
+    mostrar(textoModoN1, dificil);
+    if (dificil) {
+        const int municion = jugador ? int(jugador->getMunicion()) : 0;
+        if (municion != municionN1Mostrada) {
+            municionN1Mostrada = municion;
+            textoMunicionN1->setPlainText(QString("x%1  (Q = disparar)").arg(municion));
+            iconoMunicionN1->setOpacity(municion > 0 ? 1.0 : 0.4);
+        }
     }
 
     // Tiempo restante: el texto se rehace solo cuando cambia el segundo mostrado.
@@ -1071,7 +1255,7 @@ void MainWindow::sincronizarHud()
     const int segundos = int(std::ceil(restante));
     if (segundos != segundosMostrados) {
         segundosMostrados = segundos;
-        textoTiempo->setPlainText(QString("Tiempo restante: %1 s").arg(segundos));
+        textoTiempo->setPlainText(QString("Tiempo restante: %1 s").arg(segundos));   // la dinamita lo hace subir
         centrarTexto(textoTiempo, ANCHO_ESCENA / 2.0, 8);
     }
 
@@ -1139,7 +1323,7 @@ void MainWindow::sincronizarResultado()
         return;
     resultadoVisible = terminado;
     if (pantallaVisual != Nivel1) return;
-    if (terminado) { mostrarPantallaImagen(nivel.completado() ? pxVictoria1 : pxDerrota1, nivel.completado() ? Victoria1 : Derrota1); return; }
+    if (terminado) { mostrarPantallaImagen(nivel.completado() ? RUTA_VICTORIA1 : RUTA_DERROTA1, nivel.completado() ? Victoria1 : Derrota1); return; }
 
     overlay->setVisible(terminado);
     panelResultado->setVisible(terminado);
@@ -1215,6 +1399,10 @@ void MainWindow::establecerVisibilidadNivel1(bool visible)
         mostrar(overlay, false); mostrar(panelResultado, false);
         mostrar(textoResultado, false); mostrar(textoMotivo, false);
         mostrar(textoDetalle, false); mostrar(textoReiniciar, false);
+        mostrar(iconoMunicionN1, false); mostrar(textoMunicionN1, false); mostrar(textoModoN1, false);
+        mostrar(textoBonusTiempo, false); mostrar(explosionItem, false);
+        mostrar(auraHielo, false); mostrar(textoCongelado, false);
+        municionN1Mostrada = -1;
     } else {
         // Estos elementos se ocultan arriba y no están en la lista de arriba: hay que
         // volver a mostrarlos (por eso desaparecían los corazones y las palmeras).
@@ -1229,16 +1417,26 @@ void MainWindow::establecerVisibilidadNivel1(bool visible)
     }
 }
 
-void MainWindow::mostrarPantallaImagen(const QPixmap &pixmap, PantallaVisual estado)
+// Muestra una plantilla (imagen a pantalla completa) o, con ruta vacía, el juego del nivel 1.
+// La imagen se carga al mostrarse y se libera al cambiar de pantalla (no queda guardada).
+void MainWindow::mostrarPantallaImagen(const QString &ruta, PantallaVisual estado)
 {
+    if (temporizadorPantalla)
+        temporizadorPantalla->stop();
     pantallaVisual = estado;
-    if (estado != Nivel2) nivel2VisualIniciado = false;
-    else nivel2VisualIniciado = false;
+    nivel2VisualIniciado = false;
+    teclaW = teclaA = teclaS = teclaD = false;
     scene->setSceneRect(0, 0, ANCHO_ESCENA, ALTO_ESCENA);
     establecerVisibilidadNivel1(estado == Nivel1);
     if (pantallaImagen) { scene->removeItem(pantallaImagen); delete pantallaImagen; pantallaImagen = nullptr; }
     establecerVisibilidadNivel2(false);
-    // El menú provisional se crea cada vez que se muestra: se elimina el anterior.
+
+    // Al salir hacia el menú o el nivel 1 se libera todo lo gráfico del nivel 2 (sus plantillas
+    // y la transición sí pertenecen a su flujo, por eso no se libera ahí).
+    if (estado != Nivel2 && estado != Cargando2 && estado != Victoria2 && estado != Derrota2)
+        liberarNivel2Visual();
+
+    // Texto provisional por si la imagen de una plantilla no se encuentra.
     for (QGraphicsItem *item : elementosNivel2) { scene->removeItem(item); delete item; }
     elementosNivel2.clear();
     scene->setBackgroundBrush(QBrush(QColor(74, 98, 38)));
@@ -1248,16 +1446,35 @@ void MainWindow::mostrarPantallaImagen(const QPixmap &pixmap, PantallaVisual est
         mostrar(textoResultado, false); mostrar(textoMotivo, false);
         mostrar(textoDetalle, false); mostrar(textoReiniciar, false);
     }
-    if (!pixmap.isNull()) {
-        pantallaImagen = scene->addPixmap(pixmap.scaled(1280, 720, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
-        pantallaImagen->setZValue(200);
-        pantallaImagen->setPos(0, 0);
-    } else if (estado == MenuPrincipal) {
-        auto *panel = scene->addRect(0,0,1280,720,QPen(QColor(255,30,30),3),QBrush(QColor(12,12,20)));
-        panel->setZValue(200);
-        auto *t = scene->addText("OPERACIÓN MACONDO\n\nPresiona 1 para el Nivel 1\nPresiona 2 para el Nivel 2");
-        t->setDefaultTextColor(Qt::white); t->setFont(QFont("Arial",28,QFont::Bold)); t->setPos(270,180); t->setZValue(201);
-        elementosNivel2.append(panel); elementosNivel2.append(t);
+    if (!ruta.isEmpty()) {
+        const QPixmap imagen(ruta);
+        if (!imagen.isNull()) {
+            // La imagen se estira al área lógica de 1280 x 720 (mismas proporciones 16:9); la vista
+            // la amplía hasta cubrir toda la ventana (ver ajustarVista).
+            pantallaImagen = scene->addPixmap(imagen);
+            pantallaImagen->setTransform(QTransform::fromScale(ANCHO_ESCENA / imagen.width(),
+                                                              ALTO_ESCENA / imagen.height()));
+            pantallaImagen->setTransformationMode(Qt::SmoothTransformation);
+            pantallaImagen->setZValue(200);
+            pantallaImagen->setPos(0, 0);
+        } else {
+            qWarning() << "No se pudo cargar la plantilla" << ruta;
+            auto *panel = scene->addRect(0, 0, ANCHO_ESCENA, ALTO_ESCENA, QPen(QColor(255, 30, 30), 3), QBrush(QColor(12, 12, 20)));
+            panel->setZValue(200);
+            auto *t = scene->addText("OPERACIÓN MACONDO\n\n1 = Nivel 1     2 = Nivel 2");
+            t->setDefaultTextColor(Qt::white); t->setFont(QFont("Arial", 28, QFont::Bold)); t->setPos(270, 180); t->setZValue(201);
+            elementosNivel2.append(panel); elementosNivel2.append(t);
+        }
+    }
+    if ((estado == Cargando2 || estado == Cargando1) && temporizadorPantalla)
+        temporizadorPantalla->start(DURACION_TRANSICION_MS);     // 4 s y arranca el nivel sola
+
+    // Música según la pantalla: menús y cargas con la del menú; los niveles ponen la suya al empezar.
+    // (En victoria/derrota la música ya se silenció con el evento de fin de nivel.)
+    if (estado == MenuPrincipal || estado == SeleccionDificultad || estado == Cargando1 || estado == Cargando2) {
+        if (!esMusicaMenuActual) { audio->musicaMenu(); esMusicaMenuActual = true; }
+    } else {
+        esMusicaMenuActual = false;
     }
     ajustarVista();
 }
@@ -1270,17 +1487,23 @@ void MainWindow::mostrarPantallaImagen(const QPixmap &pixmap, PantallaVisual est
 
 void MainWindow::iniciarNivel2Visual()
 {
+    if (temporizadorPantalla) temporizadorPantalla->stop();
     if (pantallaImagen) { scene->removeItem(pantallaImagen); delete pantallaImagen; pantallaImagen = nullptr; }
-    nivel2VisualIniciado = true;
     establecerVisibilidadNivel1(false);
+    // Se destruye el nivel anterior y se crea el nivel 2 limpio (Juego solo guarda el nivel activo).
     juego.iniciarNivel2();
+    audio->musicaNivel2();                // música propia del nivel 2
     pantallaVisual = Nivel2;
+    nivel2VisualIniciado = true;
+    tiempoFinN2 = 0.0;
+    setWindowTitle("Operación Macondo | Nivel 2");
 
     teclaW = teclaA = teclaS = teclaD = false;
     direccionVisualNivel2 = 0;
     tiempoN2Mostrado = balasN2Mostradas = codigoN2Mostrado = hojasN2Mostradas = -1;
-    vidasN2Mostradas = cuentaN2Mostrada = resultadoN2Mostrado = -1;
-    puertaAbiertaMostrada = false;
+    vidasN2Mostradas = cuentaN2Mostrada = resultadoN2Mostrado = objetivoN2Mostrado = -1;
+    puertaAbiertaMostrada = true;          // fuerza a rehacer el brillo de la puerta (rojo)
+    gaboLiberadoMostrado = true;           // y el de Gabo
 
     // El escenario mide exactamente lo mismo que el mapa lógico (sin deformar nada).
     scene->setSceneRect(0, 0, Nivel::COLUMNAS_MAPA * Nivel::TAMANO_CELDA,
@@ -1288,8 +1511,10 @@ void MainWindow::iniciarNivel2Visual()
     scene->setBackgroundBrush(QBrush(QColor(18, 10, 12)));
     ui->graphicsView->setBackgroundBrush(QBrush(QColor(18, 10, 12)));
 
+    // Los recursos y los elementos gráficos del nivel 2 se crean aquí (y se liberan al salir).
+    if (pxMuro.isNull())
+        cargarRecursosNivel2();
     construirNivel2Visual();
-    construirLaberintoVisual();
     posVillanoAnterior = QPointF(juego.getNivel().getEnemigo().getX(), juego.getNivel().getEnemigo().getY());
     establecerVisibilidadNivel2(true);
     reloj.restart();
@@ -1297,17 +1522,47 @@ void MainWindow::iniciarNivel2Visual()
     ajustarVista();
 }
 
-void MainWindow::reiniciarNivel2Visual()
+// Libera todo lo gráfico del nivel 2 (elementos de la escena, el laberinto pintado y sus sprites).
+// Se llama al volver al menú o al empezar el nivel 1: mientras se juega el nivel 1 el nivel 2
+// no existe ni en la lógica (ver Juego) ni en la parte visual.
+void MainWindow::liberarNivel2Visual()
 {
-    juego.reiniciarNivelActual();      // vuelve a cargar el nivel 2
-    teclaW = teclaA = teclaS = teclaD = false;
-    direccionVisualNivel2 = 0;
-    puertaAbiertaMostrada = true;          // fuerza a rehacer el brillo de la puerta (rojo)
-    tiempoN2Mostrado = balasN2Mostradas = codigoN2Mostrado = hojasN2Mostradas = -1;
-    vidasN2Mostradas = cuentaN2Mostrada = resultadoN2Mostrado = -1;
-    posVillanoAnterior = QPointF(juego.getNivel().getEnemigo().getX(), juego.getNivel().getEnemigo().getY());
-    reloj.restart();
-    actualizarNivel2Visual();
+    if (!nivel2Construido && pxMuro.isNull())
+        return;
+
+    auto borrar = [this](QList<QGraphicsItem*> &lista) {
+        for (QGraphicsItem *item : lista) { scene->removeItem(item); delete item; }
+        lista.clear();
+    };
+    borrar(itemsFijosNivel2);
+    borrar(itemsDinamicosNivel2);
+    corazonesN2.clear();
+
+    laberintoItem = nullptr; jugadorNivel2Item = nullptr;
+    graficoVillano = nullptr; auraVillano = nullptr; alertaN2 = nullptr;
+    barraHudN2 = nullptr; overlayN2 = nullptr;
+    iconoBalasN2 = iconoCodigoN2 = iconoHojasN2 = nullptr;
+    textoTiempoN2 = textoBalasN2 = textoCodigoN2 = textoHojasN2 = nullptr;
+    textoAlarmaN2 = textoCuentaN2 = textoResultadoN2 = textoMotivoN2 = textoReiniciarN2 = nullptr;
+    textoObjetivoN2 = nullptr;
+    for (auto &p : halosN2) p = nullptr;
+    for (auto &p : graficosGuardias) p = nullptr;
+    for (auto &p : graficosArtefactos) p = nullptr;
+    for (auto &p : graficosArmasN2) p = nullptr;
+    for (auto &p : cadenasN2) p = nullptr;
+    for (auto &p : conosN2) p = nullptr;
+
+    pxMuro = QPixmap(); pxPiso = QPixmap();
+    for (auto &p : pxCaminarFrente) p = QPixmap();
+    for (auto &p : pxCaminarEspalda) p = QPixmap();
+    for (auto &p : pxCaminarLado) p = QPixmap();
+    for (auto &p : pxCaminarLadoIzq) p = QPixmap();
+    for (auto &fila : pxGuardia) for (auto &p : fila) p = QPixmap();
+    for (auto &fila : pxVillano) for (auto &p : fila) p = QPixmap();
+    pxCamara = pxCodigo = pxHoja = pxCuchilla = pxPuerta = pxGabo = QPixmap();
+
+    nivel2Construido = false;
+    nivel2VisualIniciado = false;
 }
 
 // Crea (una sola vez) todos los elementos gráficos del nivel 2.
@@ -1332,6 +1587,7 @@ void MainWindow::construirNivel2Visual()
         if (artefacto.getTipo() == CODIGO)  brillo = QColor(80, 255, 150);
         if (artefacto.getTipo() == PISTOLA) brillo = QColor(110, 170, 255);
         if (artefacto.getTipo() == PUERTA)  brillo = QColor(255, 70, 60);
+        if (artefacto.getTipo() == GABO)    brillo = QColor(255, 230, 120);
         QRadialGradient gradiente(QPointF(0, 0), 30);
         gradiente.setColorAt(0.0, QColor(brillo.red(), brillo.green(), brillo.blue(), 120));
         gradiente.setColorAt(1.0, QColor(brillo.red(), brillo.green(), brillo.blue(), 0));
@@ -1399,6 +1655,11 @@ void MainWindow::construirNivel2Visual()
     textoTiempoN2->setZValue(41);
     itemsFijosNivel2.append(textoTiempoN2);
 
+    // Objetivo actual de la misión (cambia según lo que lleve Terminator).
+    textoObjetivoN2 = crearTexto(10, QColor(255, 225, 140));
+    textoObjetivoN2->setZValue(41);
+    itemsFijosNivel2.append(textoObjetivoN2);
+
     iconoBalasN2 = scene->addPixmap(pxPistola.scaledToHeight(20, Qt::SmoothTransformation));
     iconoBalasN2->setPos(790, 10);
     iconoCodigoN2 = scene->addPixmap(pxCodigo.scaledToHeight(24, Qt::SmoothTransformation));
@@ -1448,6 +1709,8 @@ void MainWindow::construirNivel2Visual()
     // Todo empieza oculto: establecerVisibilidadNivel2 y la sincronización deciden qué se ve.
     for (QGraphicsItem *item : itemsFijosNivel2) item->setVisible(false);
     for (QGraphicsItem *item : itemsDinamicosNivel2) item->setVisible(false);
+
+    construirLaberintoVisual();      // el mapa no cambia: se pinta una sola vez por construcción
 }
 
 // Dibuja el laberinto a partir del mapa lógico (misma cuadrícula 25 x 13 que usan las
@@ -1521,8 +1784,8 @@ void MainWindow::construirLaberintoVisual()
     }
 
     // Lámparas colgantes en cruces del laberinto: charco de luz cálida.
-    const QPoint lamparas[] = {{5, 5}, {12, 5}, {19, 5}, {3, 11}, {12, 11}, {21, 11},
-                               {3, 1}, {12, 1}, {15, 9}, {7, 9}, {21, 3}, {9, 7}};
+    const QPoint lamparas[] = {{3, 10}, {5, 10}, {4, 2}, {2, 2}, {13, 3}, {13, 7}, {12, 10}, {16, 10},
+                               {8, 6}, {21, 6}, {21, 10}, {22, 2}};
     for (const QPoint &l : lamparas) {
         const QPointF centro(l.x() * T + T / 2.0, l.y() * T + T / 2.0);
         QRadialGradient luz(centro, 92);
@@ -1534,16 +1797,29 @@ void MainWindow::construirLaberintoVisual()
         pintor.drawEllipse(centro, 92, 92);
     }
 
-    // Zona de entrada (verde, abajo a la izquierda) y zona de la puerta (rojiza, arriba a la derecha).
+    // Zonas de los péndulos: franjas de peligro en el piso (así se ve por dónde pasa la bola).
     {
-        const QPointF entrada(1 * T + T / 2.0, 11 * T + T / 2.0);
+        const QRect zonas[] = {QRect(1, 6, 5, 1), QRect(7, 5, 3, 1)};     // columna, fila, ancho, alto (en celdas)
+        for (const QRect &z : zonas) {
+            const QRect px(z.x() * T, z.y() * T, z.width() * T, z.height() * T);
+            pintor.fillRect(px, QColor(255, 60, 40, 38));
+            pintor.setPen(QPen(QColor(255, 200, 40, 70), 3));
+            for (int k = -T; k < px.width(); k += 14)
+                pintor.drawLine(px.left() + k, px.bottom(), px.left() + k + T, px.top());
+            pintor.setPen(Qt::NoPen);
+        }
+    }
+
+    // Zona de entrada (verde, abajo a la izquierda) y cuarto de Gabo (dorado, arriba a la derecha).
+    {
+        const QPointF entrada(1 * T + T / 2.0, 10 * T + T / 2.0);
         QRadialGradient g(entrada, 70);
         g.setColorAt(0.0, QColor(80, 255, 140, 70)); g.setColorAt(1.0, QColor(80, 255, 140, 0));
         pintor.setBrush(QBrush(g)); pintor.drawEllipse(entrada, 70, 70);
-        const QPointF salida(21 * T + T / 2.0, 1 * T + T / 2.0);
-        QRadialGradient h(salida, 90);
-        h.setColorAt(0.0, QColor(255, 60, 50, 80)); h.setColorAt(1.0, QColor(255, 60, 50, 0));
-        pintor.setBrush(QBrush(h)); pintor.drawEllipse(salida, 90, 90);
+        const QPointF salida(22 * T + T / 2.0, 2 * T + T / 2.0);
+        QRadialGradient h(salida, 100);
+        h.setColorAt(0.0, QColor(255, 210, 90, 90)); h.setColorAt(1.0, QColor(255, 210, 90, 0));
+        pintor.setBrush(QBrush(h)); pintor.drawEllipse(salida, 100, 100);
     }
 
     // Viñeteado: los bordes del mapa quedan en penumbra y el centro se ve más claro.
@@ -1571,10 +1847,10 @@ void MainWindow::establecerVisibilidadNivel2(bool visible)
     // Al mostrarlo, lo dinámico lo decide cada fotograma en actualizarNivel2Visual().
 }
 
-void MainWindow::actualizarNivel2Visual()
+void MainWindow::actualizarNivel2Visual(double dt)
 {
     Nivel &nivel = juego.getNivel();
-    if (nivel.getNumeroNivel() != 2)
+    if (nivel.getNumeroNivel() != 2 || !nivel2Construido)
         return;
 
     // El nivel informa qué pasó y el audio lo convierte en sonido (igual que en el nivel 1).
@@ -1588,6 +1864,17 @@ void MainWindow::actualizarNivel2Visual()
     sincronizarVillanoNivel2();
     sincronizarJugadorNivel2();
     sincronizarHudNivel2();
+
+    // Al terminar el nivel se deja ver el final un momento y luego sale la plantilla de
+    // "Nivel completado" (Gabo liberado) o de "Game Over", que esperan R (repetir) o M (menú).
+    const EstadoNivel estado = nivel.getEstado();
+    if (estado == COMPLETADO || estado == PERDIDO) {
+        tiempoFinN2 += dt;
+        if (tiempoFinN2 >= PAUSA_FIN_NIVEL2) {
+            if (estado == COMPLETADO) mostrarPantallaImagen(RUTA_VICTORIA2, Victoria2);
+            else mostrarPantallaImagen(RUTA_DERROTA2, Derrota2);
+        }
+    }
 }
 
 void MainWindow::sincronizarJugadorNivel2()
@@ -1723,10 +2010,25 @@ void MainWindow::sincronizarArtefactosNivel2()
         const QPixmap &imagen = pixmapDeArtefacto(artefacto.getTipo());
         ponerPixmap(grafico, imagen);
         // Lo que se puede recoger flota un poco; la puerta se queda quieta.
-        const double flotar = artefacto.getTipo() == PUERTA ? 0.0
-                                                            : std::sin(tiempoAnimacion * 3.0 + i) * 2.0;
-        grafico->setPos(artefacto.getCentroX() - imagen.width() / 2.0,
+        double flotar = artefacto.getTipo() == PUERTA ? 0.0 : std::sin(tiempoAnimacion * 3.0 + i) * 2.0;
+        double desplazarX = 0.0;
+        if (artefacto.getTipo() == GABO) {
+            // Atado a la silla se mueve apenas (forcejea); liberado salta de alegría y el brillo se vuelve verde.
+            const bool libre = artefacto.fueRecogido();
+            flotar = libre ? -std::fabs(std::sin(tiempoAnimacion * 9.0)) * 8.0 : 0.0;
+            desplazarX = libre ? 0.0 : std::sin(tiempoAnimacion * 5.0) * 1.2;
+            if (halo && libre != gaboLiberadoMostrado) {
+                gaboLiberadoMostrado = libre;
+                const QColor col = libre ? QColor(90, 255, 140) : QColor(255, 230, 120);
+                QRadialGradient g(QPointF(0, 0), 30);
+                g.setColorAt(0.0, QColor(col.red(), col.green(), col.blue(), 150));
+                g.setColorAt(1.0, QColor(col.red(), col.green(), col.blue(), 0));
+                halo->setBrush(QBrush(g));
+            }
+        }
+        grafico->setPos(artefacto.getCentroX() - imagen.width() / 2.0 + desplazarX,
                         artefacto.getCentroY() - imagen.height() / 2.0 + flotar);
+        grafico->setZValue(artefacto.getTipo() == GABO ? 8.0 + artefacto.getCentroY() / 1000.0 : 5.0);
         mostrar(grafico, true);
     }
 }
@@ -1763,14 +2065,16 @@ void MainWindow::sincronizarArmasNivel2()
             grafico->setPos(px - pxCamara.width() / 2.0, py - pxCamara.height() / 2.0);
             grafico->setZValue(12);
 
+            // El campo de visión no atraviesa los muros: cada rayo se corta en la primera pared.
             const double mitad = ObjetosArmas::CAMPO_VISION / 2.0;
             const double radio = arma.getAlcance();
-            const int pasos = 10;
+            const int pasos = 12;
             QPolygonF forma;
             forma << QPointF(px, py);
             for (int k = 0; k <= pasos; ++k) {
                 const double ang = arma.getAngulo() - mitad + (2.0 * mitad) * k / pasos;
-                forma << QPointF(px + radio * std::cos(ang), py + radio * std::sin(ang));
+                const double largo = nivel.distanciaLibre(px, py, ang, radio);
+                forma << QPointF(px + largo * std::cos(ang), py + largo * std::sin(ang));
             }
             cono->setPolygon(forma);
             cono->setBrush(QBrush(nivel.alarmaActiva() ? QColor(255, 40, 30, 110)
@@ -1828,6 +2132,22 @@ void MainWindow::sincronizarHudNivel2()
         iconoHojasN2->setOpacity(hojas > 0 ? 1.0 : 0.45);
     }
 
+    // Objetivo actual: 0 = reunir código y hojas, 1 = abrir la puerta, 2 = liberar a Gabo.
+    bool puertaCerrada = false;
+    for (int i = 0; i < Nivel::MAX_ARTEFACTOS; ++i)
+        if (nivel.getArtefacto(i).estaActiva() && nivel.getArtefacto(i).getTipo() == PUERTA)
+            puertaCerrada = true;
+    const bool listo = p && p->getTieneCodigo() && p->getHojas() >= ObjetosEstaticos::HOJAS_NECESARIAS;
+    const int objetivo = !listo ? 0 : (puertaCerrada ? 1 : 2);
+    if (objetivo != objetivoN2Mostrado) {
+        objetivoN2Mostrado = objetivo;
+        static const char *mensajes[3] = {"Rescata a Gabo: reúne el código y 3 hojas del libro",
+                                          "Tienes todo: ve a la puerta (arriba a la derecha)",
+                                          "¡La puerta está abierta! Entra y libera a Gabo"};
+        textoObjetivoN2->setPlainText(mensajes[objetivo]);
+        textoObjetivoN2->setPos(130, 11);
+    }
+
     // Alarma de las cámaras.
     mostrar(textoAlarmaN2, estado == JUGANDO && nivel.alarmaActiva());
     const bool alerta = estado == JUGANDO && nivel.alarmaActiva();
@@ -1862,9 +2182,9 @@ void MainWindow::sincronizarHudNivel2()
         if (visible) {
             if (resultado == 1) {
                 textoResultadoN2->setDefaultTextColor(QColor(120, 230, 120));
-                textoResultadoN2->setPlainText("¡MISIÓN COMPLETADA!");
-                textoMotivoN2->setPlainText("Terminator reunió el código y las hojas y abrió la puerta.");
-                textoReiniciarN2->setPlainText("Presiona R para jugar de nuevo   |   M para volver al menú");
+                textoResultadoN2->setPlainText("¡GABO ESTÁ LIBRE!");
+                textoMotivoN2->setPlainText("Terminator rescató a Gabriel García Márquez.");
+                textoReiniciarN2->setPlainText("");
             } else {
                 textoResultadoN2->setDefaultTextColor(QColor(240, 90, 80));
                 textoResultadoN2->setPlainText("¡MISIÓN FALLIDA!");
@@ -1876,7 +2196,7 @@ void MainWindow::sincronizarHudNivel2()
                 default:             break;
                 }
                 textoMotivoN2->setPlainText(motivo);
-                textoReiniciarN2->setPlainText("Presiona R para reintentar   |   M para volver al menú");
+                textoReiniciarN2->setPlainText("");
             }
             centrarTexto(textoResultadoN2, ancho / 2.0, alto / 2.0 - 90.0);
             centrarTexto(textoMotivoN2, ancho / 2.0, alto / 2.0 - 20.0);

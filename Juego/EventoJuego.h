@@ -23,7 +23,13 @@ enum EventoJuego {
     EVENTO_ALARMA,               // una cámara lo vio
     EVENTO_GOLPE_JUGADOR,        // un guardia o una cuchilla le quitan una vida
     EVENTO_GUARDIA_ELIMINADO,
-    EVENTO_VILLANO_ATURDIDO      // una bala aturde a Aureliano-Skynet
+    EVENTO_VILLANO_ATURDIDO,     // una bala aturde a Aureliano-Skynet
+    EVENTO_PUERTA_ABIERTA,       // la puerta del cuarto de Gabo se abre (código + hojas)
+    EVENTO_VILLANO_VE,           // Aureliano-Skynet acaba de ver al jugador (risa / frase del villano)
+
+    // nivel 1, modo difícil
+    EVENTO_DINAMITA_IMPACTO,     // la dinamita golpea a Terminator: le suma tiempo al reloj
+    EVENTO_ANGEL_CONGELADO       // una bala congela al Ángel
 };
 
 #endif // EVENTOJUEGO_H

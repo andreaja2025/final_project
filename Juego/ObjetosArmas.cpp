@@ -77,8 +77,17 @@ void ObjetosArmas::crearBala(double x, double y, double ancho, double alto, doub
     activa = true;
 }
 
+void ObjetosArmas::crearDinamita(double x, double y, double ancho, double alto,
+                                 double velocidadInicial, double angulo,
+                                 double tiempoVida, int carrilObjetivo)
+{
+    // Es una botella con otro efecto: se reutiliza la misma trayectoria.
+    crearBotella(x, y, ancho, alto, velocidadInicial, angulo, tiempoVida, carrilObjetivo);
+    tipo = DINAMITA;
+}
+
 void ObjetosArmas::crearCuchilla(double xPivote, double yPivote, double longitud,
-                                 double ancho, double alto)
+                                 double ancho, double alto, double fase)
 {
     tipo = CUCHILLA;
     this->xPivote = xPivote;
@@ -90,10 +99,12 @@ void ObjetosArmas::crearCuchilla(double xPivote, double yPivote, double longitud
     efectoAplicado = false;
     carrilObjetivo = -1;
     resultadoPendiente = false;
-    tiempoTranscurrido = 0.0;
+    tiempoTranscurrido = fase;
     enfriamiento = 0.0;
 
-    angulo = ANGULO_MAXIMO;
+    // Posición inicial según la fase: theta(t) = A cos(w t).
+    const double w0 = std::sqrt(GRAVEDAD_CUCHILLA / longitud);
+    angulo = ANGULO_MAXIMO * std::cos(w0 * fase);
     x = xPivote + longitud * std::sin(angulo) - ancho / 2.0;
     y = yPivote + longitud * std::cos(angulo) - alto / 2.0;
     activa = true;
@@ -142,6 +153,9 @@ void ObjetosArmas::actualizar(double dt)
 
     if (tipo ==BALA){
         mover(dt);
+        // En el nivel 1 la bala cruza la pantalla: si se sale se libera la casilla.
+        if (x > LIMITE_DERECHO || x < LIMITE_IZQUIERDO)
+            desactivar();
         return;
     }
 
@@ -154,7 +168,7 @@ void ObjetosArmas::actualizar(double dt)
     if (tipo == CUCHILLA) {
         if (enfriamiento > 0.0)
             enfriamiento -= dt;
-        const double w = std::sqrt(GRAVEDAD / longitud);
+        const double w = std::sqrt(GRAVEDAD_CUCHILLA / longitud);
         angulo = ANGULO_MAXIMO * std::cos(w * tiempoTranscurrido);
         x = xPivote + longitud * std::sin(angulo) - ancho / 2.0;
         y = yPivote + longitud * std::cos(angulo) - alto / 2.0;
@@ -189,6 +203,13 @@ void ObjetosArmas::colocarefect(PersonajePrincipal *jugador)
 {
     if (!jugador || efectoAplicado || !activa)
         return;
+
+    // La dinamita no quita vidas: el Nivel le suma tiempo al reloj.
+    if (tipo == DINAMITA) {
+        efectoAplicado = true;
+        desactivar();
+        return;
+    }
 
     jugador->recibirDanio();
     efectoAplicado = true;
@@ -234,6 +255,8 @@ void ObjetosArmas::calcularLanzamiento(double xInicial, double yInicial,
 
 TipoArma ObjetosArmas::getTipo() const { return tipo; }
 bool ObjetosArmas::esBotella() const { return tipo == BOTELLA; }
+bool ObjetosArmas::esProyectil() const { return tipo == BOTELLA || tipo == DINAMITA; }
+bool ObjetosArmas::viajaConCarretera() const { return tipo == HUECO; }
 bool ObjetosArmas::efectoFueAplicado() const { return efectoAplicado; }
 bool ObjetosArmas::huboImpacto() const { return efectoAplicado; }
 int ObjetosArmas::getCarrilObjetivo() const { return carrilObjetivo; }
